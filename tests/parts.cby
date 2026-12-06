@@ -1,0 +1,75 @@
+// The parts of CabRider that aren't the window, checked on a home folder
+// made by fake_home.sh: what's listed and in what order, what a search
+// finds, and the trash and back.
+//
+//	cabby tests/parts.cby HOME
+
+use files
+use directories
+use shell
+use local ../src/listing
+use local ../src/search
+use local ../src/trash
+use local ../src/drives
+
+int Failed
+
+void check bool Good, const str &What {
+	if Good {
+		println "ok   " + What
+	} else {
+		println "FAIL " + What
+		Failed++
+	}
+}
+
+str names const list entry &Entries {
+	str Out = ""
+	for E in Entries {
+		Out = Out + (Out.length > 0 ? ", " : "") + E.Name
+	}
+	return Out
+}
+
+int main int Argc, str Argv[] {
+	str Home = Argv[1].copy
+	str Lessons = Home + "/Music/Lessons"
+
+	str Order = names(listing.read(Lessons, false))
+	check Order == "2026 term 1, Backing tracks, Scales, chord-chart.png, lesson-11-take-1.wav, lesson-12-notes.pdf, lesson-12-take-3.wav, warmups.txt", "folders first, then files, alphabetical: " + Order
+	check listing.before("lesson 2", "lesson 10") && listing.before("b", "C"), "numbers as numbers, capitals aside"
+	check names(listing.read(Home, false)).find(".hidden") < 0, "hidden folders hidden"
+	check names(listing.read(Home, true)).find(".hidden-folder") >= 0, "and shown, asked"
+	check listing.size_text(4200000) == "4.2 MB" && listing.size_text(96000) == "96 KB", "sizes as people say them"
+
+	search S
+	S.begin Home, "less12"
+	while S.Going {
+		S.step
+	}
+	check S.Found.length == 6, "less12: 6 found below home (" + names(S.Found) + ")"
+	list int Hits
+	search.score "less12", "lesson-12-take-3.wav", Hits
+	check Hits.length == 6 && Hits[4] == 7 && Hits[5] == 8, "its letters, in order"
+	bool Where = false
+	for E in S.Found {
+		if E.Name == "lesson-1-scales-2.wav" {
+			Where = E.Where == "Music › Lessons › Scales"
+		}
+	}
+	check Where, "where each is, from where the search began"
+
+	str Notes = Lessons + "/warmups.txt"
+	check trash.put(Notes) && !files.exists(Notes), "to the trash"
+	str Trashed = trash.files + "/warmups.txt"
+	check files.exists(Trashed) && trash.came_from(Trashed) == Notes, "with where it came from"
+	check trash.restore(Trashed) && files.exists(Notes) && !files.exists(Trashed), "and put back"
+	check trash.free_name(Lessons, "warmups.txt") == "warmups (2).txt", "a name not taken"
+	str Folder = Lessons + "/Scales"
+	check trash.put(Folder) && !directories.exists(Folder), "a folder to the trash"
+	check trash.restore(trash.files + "/Scales") && files.exists(Folder + "/lesson-1-scales-2.wav"), "and back, with what's in it"
+
+	check drives.name_for("smb://nas/Shared/") == "Shared on nas", "a drive's name"
+	check drives.mounted_address("Mount(0): Shared on nas -> smb://nas/Shared/") == "smb://nas/Shared", "a drive connected, as gio says"
+	return Failed
+}

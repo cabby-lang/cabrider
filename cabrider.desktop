@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CabRider
+GenericName=File browser
+Comment=Your files, as cards
+Exec=cabrider %f
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=cabrider

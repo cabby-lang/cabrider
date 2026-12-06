@@ -1,0 +1,1665 @@
+// cabrider.cby -- CabRider, a file browser for Cabpatch, in Cabby.
+//
+//	cabrider              opens in your home folder
+//	cabrider FOLDER       opens there
+//
+// It's cards on a see-through window, as the mockup has it: the path bar
+// along the top, the places down the left, the folder's things in the
+// middle, a preview on the right, and what's selected below. The desktop
+// shows between them, and Cabpatch tiles it with no border of its own
+// (cabpatch.rule "cabrider", "borderless").
+//
+// Typing searches everything below where you are; Escape goes back to the
+// folder. Double-click or Enter opens; Backspace goes up a folder; Alt+Left
+// and Alt+Right go back and forward. Delete moves to the trash; Ctrl+C or
+// Ctrl+X, then Ctrl+V, copies or moves; Ctrl+A selects everything; Ctrl+H
+// shows hidden files. There is no close button, and nothing to set up.
+
+use gui
+use files
+use shell
+use sound
+use desktop
+use processes
+use time
+use dates
+use directories
+use local look
+use local listing
+use local search
+use local trash
+use local drives
+
+const int TOP = 52           // the path bar's height
+const int GAP = 8            // between cards: where the desktop shows
+const int SIDE = 56          // the places' width
+const int PREVIEW = 232      // the preview's width
+const int SELECTION = 52     // what's selected, below the files
+const int TILE_HEIGHT = 104
+const int TILE_WIDTH = 140   // the narrowest a tile gets
+const int ROW = 58           // a thing found by a search: 56, and 2 between
+const int PAD = 14           // inside the files' card
+const int WIDE_ENOUGH = 760  // narrower than this, and there's no preview
+
+// what's under the mouse: the kinds of zone
+const int BACK = 1
+const int FORWARD = 2
+const int CRUMB = 3
+const int SEARCH_BOX = 4
+const int PLACE = 5
+const int NETWORK = 6
+const int ITEM = 7
+const int BUTTON = 8
+const int DRIVE = 9
+const int ADDRESS = 10
+const int PLAY = 11
+const int POPUP = 12
+const int FILES = 13
+
+// a part of the window that does something: where it is, and what it is
+struct zone {
+	double X
+	double Y
+	double Width
+	double Height
+	int Kind
+	int Index
+	str Action     // a button's
+}
+
+// a place down the left
+struct place {
+	str Name
+	str Icon
+	str Path
+}
+
+// a folder in the path bar
+struct crumb {
+	str Label
+	str Path
+}
+
+// the folder XDG_..._DIR names in ~/.config/user-dirs.dirs, or Fallback
+str user_folder const str &Key, const str &Fallback {
+	str Home = directories.home
+	str Config = Home + "/.config/user-dirs.dirs"
+	if files.exists Config {
+		for Line in files.lines Config {
+			if !Line.starts_with(Key + "=") {
+				continue
+			}
+			str Value = Line[Key.length + 1 to].replace("\"", "").replace "$HOME", Home
+			if Value != Home && Value.length > 0 {
+				return Value
+			}
+		}
+	}
+	return Home + "/" + Fallback
+}
+
+list place places {
+	list place Out
+	str Home = directories.home
+	Out.add place{.Name = "Home", .Icon = "home", .Path = Home}
+	list str Keys = {"XDG_DOCUMENTS_DIR", "XDG_MUSIC_DIR", "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR"}
+	list str Names = {"Documents", "Music", "Pictures", "Videos", "Downloads"}
+	list str Icons = {"doc", "audio", "image", "video", "downloads"}
+	for i in Keys.length {
+		str Path = user_folder Keys[i], Names[i]
+		if directories.exists Path {
+			Out.add place{.Name = Names[i].copy, .Icon = Icons[i].copy, .Path = Path}
+		}
+	}
+	Out.add place{.Name = "Trash", .Icon = "trash", .Path = trash.files}
+	return Out
+}
+
+// a moment, as seconds since 1970, as a person says it: "Today, 14:02"
+str said_when long Seconds {
+	if Seconds <= 0 {
+		return "Not known"
+	}
+	moment M = (moment)(Seconds * 1000000000)
+	date_time At = M.local
+	date Today = dates.today
+	long Days = Today - At.date
+	if Days == 0 {
+		return "Today, " + At.format("hh:mm")
+	} else if Days == 1 {
+		return "Yesterday, " + At.format("hh:mm")
+	}
+	return At.format "d mmm yyyy"
+}
+
+// a length of time as a player shows it: "1:18"
+str minutes double Seconds {
+	long S = (long)Seconds
+	str Secs = (S % 60).text
+	if Secs.length < 2 {
+		Secs = "0" + Secs
+	}
+	return (S / 60).text + ":" + Secs
+}
+
+// whether CabRider can play a sound file itself
+bool playable const str &Name {
+	str N = Name.lower
+	return N.ends_with(".wav") || N.ends_with(".mp3") || N.ends_with(".flac") || N.ends_with(".ogg")
+}
+
+// whether a file is worth showing the start of, as text
+bool readable const str &Name {
+	str Kind = listing.kind Name
+	if Kind == "code" {
+		return true
+	}
+	str N = Name.lower
+	return N.ends_with(".txt") || N.ends_with(".md") || N.ends_with(".csv") || N == "makefile" || N == "license" || N.starts_with("readme")
+}
+
+// Text without its last letter (a whole letter, however many bytes)
+str without_last const str &Text {
+	long End = Text.length - 1
+	while End > 0 && look.inside_a_letter(Text, End) {
+		End--
+	}
+	if End <= 0 {
+		return ""
+	}
+	return Text[0 to End - 1]
+}
+
+object rider : gui.window {
+	gui.canvas C
+	str Here
+	list str Back
+	list str Forward
+	list entry Shown         // the folder's things, or what a search found
+	list bool Picked
+	int Cursor               // the one the keys move
+	int Anchor               // where a Shift-click's run starts
+	int Scroll               // rows scrolled down
+	bool Hidden              // names starting "." shown
+	long Seen                // when Here last changed, as last read
+	str Typed                // what's being searched for
+	search Finder
+	list place Places
+	list zone Zones          // drawn last time: what can be clicked
+	int LitKind              // what's under the mouse
+	int LitIndex
+	str Note                 // something to say, below the files
+	list str Held            // copied or cut, waiting to be pasted
+	bool Moving              // ...and to be moved, not copied
+	bool Sure                // Delete for good, asked once
+	bool DrivesOpen
+	list drive Drives
+	str Address              // typed into the drives card
+	str DriveNote
+	process Gio
+	str Connecting           // the address gio is connecting to
+	sound.track Track
+	str TrackPath            // the file Track plays ("": none)
+
+	void build {
+		set_title "CabRider"
+		set_size 1000, 700
+		set_background "transparent"
+		C = add_canvas 0, 0
+		C.on_draw draw
+		C.on_click clicked
+		C.on_mouse_move moved
+		C.on_wheel wheeled
+		on_key typed
+		on_focus focused
+		every time.milliseconds(40), tick
+		Gio.on_line gio_said
+		Gio.on_end gio_done
+		Places = places
+		str Start = directories.home
+		if shell.has "CABRIDER_START" {
+			Start = shell.get "CABRIDER_START"
+		}
+		go Start, false
+	}
+
+	// ---- where it is
+
+	// goes to a folder (remembered for Back unless it's Back or Forward going)
+	void go const str &Folder, bool Remember {
+		str Was = Here.copy
+		if Remember && Here.length > 0 && Here != Folder {
+			Back.add Here.copy
+			Forward.clear
+		}
+		Here = Folder.copy
+		Typed = ""
+		Finder.begin "", ""
+		Scroll = 0
+		Sure = false
+		DrivesOpen = false
+		load
+		// coming up out of a folder: that folder is picked
+		for i in Shown.length {
+			if Shown[i].Path == Was {
+				pick_only (int)i
+				show_cursor
+			}
+		}
+		set_title "CabRider: " + listing.name_of(Here)
+		C.redraw
+	}
+
+	// reads Here again
+	void load {
+		Shown = listing.read Here, Hidden
+		Picked.clear
+		for i in Shown.length {
+			Picked.add false
+		}
+		Cursor = 0
+		Anchor = 0
+		Seen = changed_here
+		if !listing.can_open(Here) {
+			Note = "Can't look in " + listing.name_of(Here)
+		} else {
+			Note = ""
+		}
+	}
+
+	// reads Here again, keeping what's picked
+	void reload {
+		list str Kept = picked_paths
+		load
+		for i in Shown.length {
+			for P in Kept {
+				if Shown[i].Path == P {
+					Picked[i] = true
+				}
+			}
+		}
+	}
+
+	long changed_here {
+		if Here == "/" || !listing.can_open(Here) {
+			return 0
+		}
+		directory Up = directories.open listing.parent(Here)
+		str Name = listing.name_of Here
+		if !Up.has(Name) {
+			return 0
+		}
+		return Up.changed Name
+	}
+
+	void go_back {
+		if Back.length == 0 {
+			return
+		}
+		long Last = Back.length - 1
+		str To = Back[Last].copy
+		Back.remove_at Last
+		Forward.add Here.copy
+		go To, false
+	}
+
+	void go_forward {
+		if Forward.length == 0 {
+			return
+		}
+		long Last = Forward.length - 1
+		str To = Forward[Last].copy
+		Forward.remove_at Last
+		Back.add Here.copy
+		go To, false
+	}
+
+	void go_up {
+		if Here != "/" {
+			go listing.parent(Here), true
+		}
+	}
+
+	bool searching {
+		return Typed.length > 0
+	}
+
+	// starts the search again, for what's typed now
+	void search_again {
+		Finder.begin Here, Typed
+		Scroll = 0
+		Sure = false
+		if searching {
+			Shown.clear
+			Picked.clear
+			Cursor = 0
+			Anchor = 0
+		} else {
+			load
+		}
+	}
+
+	// ---- what's picked
+
+	int picked_count {
+		int N = 0
+		for P in Picked {
+			if P {
+				N++
+			}
+		}
+		return N
+	}
+
+	list str picked_paths {
+		list str Out
+		for i in Shown.length {
+			if Picked[i] {
+				Out.add Shown[i].Path.copy
+			}
+		}
+		return Out
+	}
+
+	void pick_only int I {
+		for i in Picked.length {
+			Picked[i] = (int)i == I
+		}
+		Cursor = I
+		Anchor = I
+		Sure = false
+	}
+
+	void pick_all {
+		for i in Picked.length {
+			Picked[i] = true
+		}
+	}
+
+	void pick_none {
+		for i in Picked.length {
+			Picked[i] = false
+		}
+		Sure = false
+	}
+
+	// picks from Anchor to I
+	void pick_run int I {
+		int From = Anchor < I ? Anchor : I
+		int To = Anchor < I ? I : Anchor
+		for i in Picked.length {
+			Picked[i] = (int)i >= From && (int)i <= To
+		}
+		Cursor = I
+	}
+
+	// ---- doing things
+
+	// opens what's picked: a folder is gone into, a file opened with its program
+	void open_picked {
+		list str Paths = picked_paths
+		if Paths.length == 0 && Cursor < (int)Shown.length {
+			Paths.add Shown[Cursor].Path.copy
+		}
+		for P in Paths {
+			if directories.exists(P) && Paths.length == 1 {
+				go P, true
+				return
+			}
+		}
+		for P in Paths {
+			if files.exists P {
+				desktop.open P
+			}
+		}
+	}
+
+	// from a search: goes to the folder the first thing found is in, it picked
+	void show_where {
+		list str Paths = picked_paths
+		if Paths.length == 0 {
+			return
+		}
+		str Folder = listing.parent Paths[0]
+		go Folder, true
+		for i in Shown.length {
+			for P in Paths {
+				if Shown[i].Path == P {
+					Picked[i] = true
+					Cursor = (int)i
+				}
+			}
+		}
+		show_cursor
+	}
+
+	void hold bool Move {
+		Held = picked_paths
+		Moving = Move
+		Note = ""
+	}
+
+	// copies or moves what's held into Here
+	void paste {
+		if searching || Held.length == 0 {
+			return
+		}
+		int Failed = 0
+		for P in Held {
+			if listing.parent(P) == Here && Moving {
+				continue
+			}
+			str Into = listing.join Here, trash.free_name(Here, listing.name_of(P))
+			bool Done = Moving ? trash.move_to(P, Into) : trash.copy_to(P, Into)
+			if !Done {
+				Failed++
+			}
+		}
+		Note = Failed > 0 ? "Couldn't " + (Moving ? "move " : "copy ") + Failed.text + " of them" : ""
+		Held.clear
+		reload
+	}
+
+	// to the trash (or, in it, put back or deleted for good)
+	void delete_picked {
+		list str Paths = picked_paths
+		if Paths.length == 0 {
+			return
+		}
+		int Failed = 0
+		for P in Paths {
+			if !trash.put(P) {
+				Failed++
+			}
+		}
+		Note = Failed > 0 ? "Couldn't move " + Failed.text + " to the trash" : ""
+		after_change
+	}
+
+	void restore_picked {
+		int Failed = 0
+		for P in picked_paths {
+			if !trash.restore(P) {
+				Failed++
+			}
+		}
+		Note = Failed > 0 ? "Couldn't put back " + Failed.text + ": where they were isn't known" : ""
+		after_change
+	}
+
+	void delete_for_good {
+		if !Sure {
+			Sure = true
+			return
+		}
+		for P in picked_paths {
+			trash.delete_for_good P
+		}
+		Sure = false
+		after_change
+	}
+
+	// what's shown, after things moved: the search again, or the folder
+	void after_change {
+		if searching {
+			search_again
+		} else {
+			reload
+			pick_none
+		}
+	}
+
+	void play_or_pause {
+		if Shown.length == 0 || picked_count != 1 {
+			return
+		}
+		str Path = picked_paths[0].copy
+		if !playable(Path) {
+			return
+		}
+		if TrackPath != Path {
+			Track = sound.load Path
+			TrackPath = Path.copy
+		}
+		if Track.playing {
+			Track.pause
+		} else {
+			Track.play
+		}
+	}
+
+	void do_button const str &Action {
+		if Action == "open" {
+			open_picked
+		} else if Action == "where" {
+			show_where
+		} else if Action == "copy" {
+			hold false
+		} else if Action == "move" {
+			hold true
+		} else if Action == "delete" {
+			delete_picked
+		} else if Action == "paste" {
+			paste
+		} else if Action == "cancel" {
+			Held.clear
+		} else if Action == "restore" {
+			restore_picked
+		} else if Action == "for good" {
+			delete_for_good
+		}
+	}
+
+	// ---- network drives
+
+	void open_drives {
+		DrivesOpen = true
+		Address = ""
+		DriveNote = ""
+		Drives = drives.kept
+		if !Gio.is_running {
+			Connecting = ""
+			Gio.start "gio mount -l 2>/dev/null"
+		}
+	}
+
+	void gio_said {
+		str Line = Gio.line
+		if Connecting.length > 0 {
+			if Line.starts_with "local path: " {
+				str Path = Line[12 to]
+				go Path, true
+			}
+			return
+		}
+		str A = drives.mounted_address Line
+		if A.length == 0 {
+			return
+		}
+		bool Known = false
+		for i in Drives.length {
+			if Drives[i].Address == A || A.starts_with(Drives[i].Address + "/") {
+				Drives[i].Connected = true
+				Known = true
+			}
+		}
+		if !Known {
+			drive D
+			D.Name = drives.name_for A
+			D.Address = A.copy
+			D.Connected = true
+			Drives.add D
+		}
+		C.redraw
+	}
+
+	// gio has finished: connecting, so now to find where it is; finding
+	// where it is, so done
+	void gio_done {
+		int Status = Gio.status
+		if Connecting.length == 0 {
+			C.redraw
+			return
+		}
+		if Connecting.starts_with "info " {
+			Connecting = ""
+			C.redraw
+			return
+		}
+		str A = Connecting.copy
+		if Status != 0 {
+			DriveNote = "Couldn't connect"
+			Connecting = ""
+			C.redraw
+			return
+		}
+		drives.keep A
+		DrivesOpen = false
+		Connecting = "info " + A
+		Gio.start "gio info '" + A.replace("'", "") + "' 2>/dev/null"
+	}
+
+	void connect const str &To {
+		if Gio.is_running || !drives.is_address(To) {
+			return
+		}
+		Connecting = drives.plain To
+		DriveNote = "Connecting…"
+		// (with nothing to read: a drive that asks for a password fails, not waits)
+		Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>/dev/null"
+		C.redraw
+	}
+
+	// ---- now and then: the search goes on, a sound plays, a folder changes
+
+	int Ticks
+
+	void tick {
+		Ticks++
+		if Finder.Going {
+			if Finder.step {
+				show_found
+			}
+			C.redraw
+		}
+		if TrackPath.length > 0 && Track.playing {
+			C.redraw
+		}
+		if Ticks % 50 == 0 && !searching {
+			if changed_here != Seen {
+				reload
+				C.redraw
+			}
+		}
+	}
+
+	// what the search has found, shown (keeping what's picked)
+	void show_found {
+		list str Kept = picked_paths
+		Shown.clear
+		Picked.clear
+		for E in Finder.Found {
+			Shown.add E.copy
+			bool Was = false
+			for P in Kept {
+				if P == E.Path {
+					Was = true
+				}
+			}
+			Picked.add Was
+		}
+		if Cursor >= (int)Shown.length {
+			Cursor = 0
+		}
+	}
+
+	void focused {
+		C.redraw
+	}
+
+	// ---- the layout
+
+	bool wide {
+		return C.width >= WIDE_ENOUGH
+	}
+
+	double files_width {
+		double W = (double)C.width - (double)(SIDE + GAP)
+		if wide {
+			W -= (double)(PREVIEW + GAP)
+		}
+		return W
+	}
+
+	double files_height {
+		return (double)C.height - (double)(TOP + GAP) - (double)(SELECTION + GAP)
+	}
+
+	int columns {
+		if searching {
+			return 1
+		}
+		int N = ((int)files_width - 2 * PAD + GAP) / (TILE_WIDTH + GAP)
+		return N < 1 ? 1 : N
+	}
+
+	int row_height {
+		return searching ? ROW : TILE_HEIGHT + GAP
+	}
+
+	int rows_shown {
+		int N = ((int)files_height - 2 * PAD + GAP) / row_height
+		return N < 1 ? 1 : N
+	}
+
+	int rows {
+		return ((int)Shown.length + columns - 1) / columns
+	}
+
+	// scrolled so the cursor shows
+	void show_cursor {
+		int Row = Cursor / columns
+		if Row < Scroll {
+			Scroll = Row
+		} else if Row >= Scroll + rows_shown {
+			Scroll = Row - rows_shown + 1
+		}
+	}
+
+	void scroll_by int N {
+		Scroll += N
+		int Most = rows - rows_shown
+		if Scroll > Most {
+			Scroll = Most
+		}
+		if Scroll < 0 {
+			Scroll = 0
+		}
+	}
+
+	void add_zone double X, double Y, double Width, double Height, int Kind, int Index, const str &Action {
+		Zones.add zone{.X = X, .Y = Y, .Width = Width, .Height = Height, .Kind = Kind, .Index = Index, .Action = Action.copy}
+	}
+
+	bool lit int Kind, int Index {
+		return LitKind == Kind && LitIndex == Index
+	}
+
+	// ---- drawing
+
+	void draw {
+		Zones.clear
+		C.fill_with "transparent"
+		draw_path_bar
+		draw_places
+		draw_files
+		if wide {
+			draw_preview
+		}
+		draw_selection
+		if DrivesOpen {
+			draw_drives
+		}
+	}
+
+	// the folders from the top to Here: Home's below it, the trash's below it
+	list crumb crumbs {
+		list crumb Out
+		str Home = directories.home
+		str Top = "/"
+		str Label = "Computer"
+		if trash.holds Here {
+			Top = trash.files
+			Label = "Trash"
+		} else if Here == Home || Here.starts_with(Home + "/") {
+			Top = Home.copy
+			Label = "Home"
+		}
+		Out.add crumb{.Label = Label, .Path = Top.copy}
+		if Here.length <= Top.length {
+			return Out
+		}
+		str Rest = Here[Top.length to]
+		str Path = Top.copy
+		for Part in Rest.split "/" {
+			if Part.length == 0 {
+				continue
+			}
+			Path = listing.join Path, Part
+			Out.add crumb{.Label = Part.copy, .Path = Path.copy}
+		}
+		return Out
+	}
+
+	void draw_path_bar {
+		double W = (double)C.width
+		look.card_at C, 0.0, 0.0, W, (double)TOP
+		// back and forward
+		draw_arrow 10.0, "left", BACK, Back.length > 0
+		draw_arrow 46.0, "right", FORWARD, Forward.length > 0
+		// the search box: on the right, or (searching) all the room there is
+		list crumb All = crumbs
+		C.set_font "Sans 13"
+		double BoxX = W - 8.0 - 220.0
+		int First = 0
+		if searching {
+			First = (int)All.length - 1
+			BoxX = 88.0 + C.text_width(All[First].Label) + 20.0 + 8.0
+		}
+		// as many folders as fit, the last ones
+		double Room = BoxX - 8.0 - 86.0
+		double Need = 0.0
+		for i in All.length {
+			Need += C.text_width(All[i].Label) + 20.0 + 14.0
+		}
+		while Need > Room && First < (int)All.length - 1 {
+			Need -= C.text_width(All[First].Label) + 34.0
+			First++
+		}
+		double X = 86.0
+		if First > 0 && !searching {
+			C.set_color FAINT
+			C.write X, 17.0, "…"
+			add_zone X - 4.0, 10.0, 20.0, 32.0, CRUMB, First - 1, ""
+			X += 18.0
+		}
+		for i in All.length {
+			if (int)i < First {
+				continue
+			}
+			bool Last = (int)i == (int)All.length - 1
+			C.set_font Last ? "Sans Bold 13" : "Sans 13"
+			double Width = C.text_width(All[i].Label) + 20.0
+			if Last || lit(CRUMB, (int)i) {
+				C.set_color BORDER
+				C.fill_round_rectangle X, 12.0, Width, 28.0, CONTROL_RADIUS
+			}
+			C.set_color Last ? TEXT : SUBTEXT
+			C.write X + 10.0, 17.0, All[i].Label
+			add_zone X, 12.0, Width, 28.0, CRUMB, (int)i, ""
+			X += Width
+			if !Last {
+				C.set_color FAINT
+				C.set_font "Sans 13"
+				C.write X + 3.0, 17.0, "›"
+				X += 14.0
+			}
+		}
+		// the box
+		double BoxW = W - 8.0 - BoxX
+		C.set_color FIELD
+		C.fill_round_rectangle BoxX, 9.0, BoxW, 34.0, CONTROL_RADIUS
+		if searching {
+			C.set_color ACCENT
+			C.set_line_width 1.0
+			C.round_rectangle BoxX + 0.5, 9.5, BoxW - 1.0, 33.0, CONTROL_RADIUS
+		}
+		look.icon C, "search", BoxX + 12.0, 18.0, 16.0, SUBTEXT
+		C.set_font "Sans 13"
+		if searching {
+			str Count = Finder.Going ? "Looking… " + Finder.Found.length.text + " found" : Finder.Found.length.text + " found below " + All[First].Label
+			C.set_font "Sans 12"
+			double CountW = C.text_width Count
+			C.set_color SUBTEXT
+			C.write BoxX + BoxW - 12.0 - CountW, 18.0, Count
+			C.set_font "Sans 13"
+			C.set_color TEXT
+			C.write BoxX + 36.0, 17.0, Typed
+			C.fill_rectangle BoxX + 37.0 + C.text_width(Typed), 16.0, 2, 20
+		} else {
+			C.set_color SUBTEXT
+			C.write BoxX + 36.0, 17.0, "Search below here"
+		}
+		add_zone BoxX, 9.0, BoxW, 34.0, SEARCH_BOX, 0, ""
+	}
+
+	void draw_arrow double X, const str &Icon, int Kind, bool Can {
+		if Can && lit(Kind, 0) {
+			C.set_color BORDER
+			C.fill_round_rectangle X, 10.0, 32.0, 32.0, CONTROL_RADIUS
+		}
+		look.icon C, Icon, X + 7.0, 17.0, 18.0, Can ? TEXT : FAINT
+		add_zone X, 10.0, 32.0, 32.0, Kind, 0, ""
+	}
+
+	// the place Here is in: the one whose folder is the longest start of it
+	int place_here {
+		int Best = -1
+		long Length = 0
+		for i in Places.length {
+			str P = Places[i].Path.copy
+			bool In = Here == P || Here.starts_with(P + "/")
+			if In && P.length > Length {
+				Best = (int)i
+				Length = P.length
+			}
+		}
+		return Best
+	}
+
+	void draw_places {
+		double Y0 = (double)(TOP + GAP)
+		double H = (double)C.height - Y0
+		look.card_at C, 0.0, Y0, (double)SIDE, H
+		int In = place_here
+		for i in Places.length {
+			double Y = Y0 + 10.0 + 46.0 * (double)i
+			if Y + 40.0 > Y0 + H - 56.0 {
+				break
+			}
+			bool On = (int)i == In
+			if On || lit(PLACE, (int)i) {
+				C.set_color BORDER
+				C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+			}
+			look.icon C, Places[i].Icon, 18.0, Y + 10.0, 20.0, On ? ACCENT : TEXT
+			add_zone 8.0, Y, 40.0, 40.0, PLACE, (int)i, ""
+		}
+		// the network drives, at the bottom
+		double Y = Y0 + H - 50.0
+		if DrivesOpen {
+			C.set_color ACCENT
+			C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+		} else if lit NETWORK, 0 {
+			C.set_color BORDER
+			C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+		}
+		look.icon C, "network", 18.0, Y + 10.0, 20.0, DrivesOpen ? ON_ACCENT : TEXT
+		add_zone 8.0, Y, 40.0, 40.0, NETWORK, 0, ""
+	}
+
+	void draw_files {
+		double X0 = (double)(SIDE + GAP)
+		double Y0 = (double)(TOP + GAP)
+		double W = files_width
+		double H = files_height
+		str Edge = has_focus ? ACCENT.copy : BORDER.copy
+		look.card_edged C, X0, Y0, W, H, Edge
+		add_zone X0, Y0, W, H, FILES, 0, ""
+		C.set_font "Sans 13"
+		if Shown.length == 0 {
+			str Words = Note.length > 0 ? Note.copy : "Nothing here"
+			if searching {
+				Words = Finder.Going ? "Looking…" : "Nothing below here matches"
+			}
+			C.set_color SUBTEXT
+			look.write_centered C, X0 + W / 2.0, Y0 + H / 2.0 - 8.0, Words
+			return
+		}
+		if searching {
+			draw_found X0, Y0, W
+			return
+		}
+		int Cols = columns
+		double TileW = (W - 2.0 * (double)PAD - (double)(GAP * (Cols - 1))) / (double)Cols
+		int First = Scroll * Cols
+		int Last = First + rows_shown * Cols
+		for i in Shown.length {
+			int I = (int)i
+			if I < First || I >= Last {
+				continue
+			}
+			int Col = (I - First) % Cols
+			int Row = (I - First) / Cols
+			double X = X0 + (double)PAD + (TileW + (double)GAP) * (double)Col
+			double Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + GAP) * Row)
+			draw_tile I, X, Y, TileW
+		}
+		draw_scroll_bar X0 + W - 6.0, Y0 + (double)PAD, H - 2.0 * (double)PAD
+	}
+
+	void draw_tile int I, double X, double Y, double W {
+		bool On = Picked[I]
+		if On || lit(ITEM, I) {
+			C.set_color BORDER
+			C.fill_round_rectangle X, Y, W, (double)TILE_HEIGHT, 10.0
+		}
+		if On {
+			C.set_color ACCENT
+			C.set_line_width 1.0
+			C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, (double)TILE_HEIGHT - 1.0, 10.0
+		}
+		bool Folder = Shown[I].Folder
+		str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
+		double Scale = 36.0 / 24.0
+		C.set_color Folder ? ACCENT : TEXT
+		C.set_line_width 1.5 * Scale
+		C.path X + W / 2.0 - 18.0, Y + 22.0, Scale, look.icon_path(Icon)
+		C.set_font "Sans 12"
+		C.set_color TEXT
+		str Name = look.fitted C, Shown[I].Name, W - 12.0
+		look.write_centered C, X + W / 2.0, Y + 68.0, Name
+		add_zone X, Y, W, (double)TILE_HEIGHT, ITEM, I, ""
+	}
+
+	// what a search found: a row each, its matched letters lit
+	void draw_found double X0, double Y0, double W {
+		int First = Scroll
+		int Last = First + rows_shown
+		for i in Shown.length {
+			int I = (int)i
+			if I < First || I >= Last {
+				continue
+			}
+			double X = X0 + 8.0
+			double Y = Y0 + 8.0 + (double)(ROW * (I - First))
+			double RowW = W - 16.0
+			bool On = Picked[I]
+			if On || lit(ITEM, I) {
+				C.set_color BORDER
+				C.fill_round_rectangle X, Y, RowW, 56.0, 10.0
+			}
+			if On {
+				C.set_color ACCENT
+				C.set_line_width 1.0
+				C.round_rectangle X + 0.5, Y + 0.5, RowW - 1.0, 55.0, 10.0
+			}
+			bool Folder = Shown[I].Folder
+			str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
+			look.icon C, Icon, X + 12.0, Y + 16.0, 24.0, Folder ? ACCENT : TEXT
+			// the size, on the right
+			C.set_font "Sans 12"
+			str Size = Folder ? "folder" : listing.size_text(Shown[I].Size)
+			double SizeW = C.text_width Size
+			C.set_color SUBTEXT
+			C.write X + RowW - 14.0 - SizeW, Y + 20.0, Size
+			// where it is
+			str Where = Shown[I].Where.length > 0 ? Shown[I].Where : "Here"
+			C.write X + 48.0, Y + 30.0, look.fitted(C, Where, RowW - 80.0 - SizeW)
+			// its name, the letters that matched lit
+			draw_lit_name X + 48.0, Y + 10.0, I, RowW - 80.0 - SizeW
+			add_zone X, Y, RowW, 56.0, ITEM, I, ""
+		}
+		draw_scroll_bar X0 + W - 6.0, Y0 + 8.0, files_height - 16.0
+	}
+
+	void draw_lit_name double X, double Y, int I, double Room {
+		str Name = look.fitted C, Shown[I].Name, Room
+		list int Hits = Shown[I].Hits.copy
+		double At = X
+		long Start = 0
+		while Start < Name.length {
+			bool Hit = has Hits, Start
+			long End = Start + 1
+			while End < Name.length && (has(Hits, End) == Hit || look.inside_a_letter(Name, End)) {
+				End++
+			}
+			str Part = Name[Start to End - 1]
+			C.set_font Hit ? "Sans Bold 13" : "Sans 13"
+			C.set_color Hit ? ACCENT : TEXT
+			C.write At, Y, Part
+			At += C.text_width Part
+			Start = End
+		}
+	}
+
+	void draw_scroll_bar double X, double Y, double H {
+		int All = rows
+		int Seen = rows_shown
+		if All <= Seen {
+			return
+		}
+		double Thumb = H * (double)Seen / (double)All
+		double Top = Y + (H - Thumb) * (double)Scroll / (double)(All - Seen)
+		C.set_color TRACK
+		C.fill_round_rectangle X - 2.0, Top, 3.0, Thumb, 1.5
+	}
+
+	void draw_preview {
+		double X0 = (double)C.width - (double)PREVIEW
+		double Y0 = (double)(TOP + GAP)
+		double H = (double)C.height - Y0
+		look.card_at C, X0, Y0, (double)PREVIEW, H
+		double X = X0 + 16.0
+		double Y = Y0 + 16.0
+		double W = (double)PREVIEW - 32.0
+		int N = picked_count
+		if N == 0 {
+			// the folder itself
+			int Folders = 0
+			for E in Shown {
+				if E.Folder {
+					Folders++
+				}
+			}
+			int Files = (int)Shown.length - Folders
+			C.set_color FIELD
+			C.fill_round_rectangle X, Y, W, 96.0, CONTROL_RADIUS
+			look.icon C, "folder", X + W / 2.0 - 24.0, Y + 24.0, 48.0, ACCENT
+			C.set_font "Sans Bold 13"
+			C.set_color TEXT
+			list crumb All = crumbs
+			long Last = All.length - 1
+			C.write X, Y + 112.0, look.fitted(C, All[Last].Label, W)
+			if !searching {
+				C.set_font "Sans 12"
+				C.set_color SUBTEXT
+				C.write X, Y + 134.0, counted(Folders, "folder") + ", " + counted(Files, "file")
+			}
+			return
+		}
+		if N > 1 {
+			long Bytes = 0
+			for i in Shown.length {
+				if Picked[i] && !Shown[i].Folder {
+					Bytes += Shown[i].Size
+				}
+			}
+			C.set_font "Sans Bold 13"
+			C.set_color TEXT
+			C.write X, Y, N.text + " selected"
+			C.set_font "Sans 12"
+			C.set_color SUBTEXT
+			C.write X, Y + 22.0, listing.size_text(Bytes) + " in files"
+			double At = Y + 52.0
+			for i in Shown.length {
+				if !Picked[i] || At > Y0 + H - 40.0 {
+					continue
+				}
+				C.set_color TEXT
+				C.write X, At, look.fitted(C, Shown[i].Name, W)
+				At += 20.0
+			}
+			return
+		}
+		int I = 0
+		for i in Shown.length {
+			if Picked[i] {
+				I = (int)i
+			}
+		}
+		draw_one I, X, Y, W
+	}
+
+	void draw_one int I, double X, double Y, double W {
+		str Path = Shown[I].Path.copy
+		str Name = Shown[I].Name.copy
+		bool Folder = Shown[I].Folder
+		double At = Y
+		if !Folder && gui.is_picture(Path) {
+			C.set_color FIELD
+			C.fill_round_rectangle X, At, W, 150.0, CONTROL_RADIUS
+			C.image_fitted X + 4.0, At + 4.0, W - 8.0, 142.0, Path
+			At += 162.0
+		} else if !Folder && playable(Name) {
+			C.set_color FIELD
+			C.fill_round_rectangle X, At, W, 56.0, CONTROL_RADIUS
+			bool Playing = TrackPath == Path && Track.playing
+			// how far it's played
+			if TrackPath == Path {
+				double Part = Track.seconds > 0.0 ? Track.position / Track.seconds : 0.0
+				C.set_color TRACK
+				C.fill_round_rectangle X + 12.0, At + 44.0, W - 24.0, 3.0, 1.5
+				C.set_color ACCENT
+				C.fill_round_rectangle X + 12.0, At + 44.0, (W - 24.0) * Part, 3.0, 1.5
+			}
+			At += 68.0
+			C.set_color ACCENT
+			C.fill_circle X + 20.0, At + 20.0, 20.0
+			if Playing {
+				look.icon C, "pause", X + 12.0, At + 12.0, 16.0, ON_ACCENT
+			} else {
+				C.set_color ON_ACCENT
+				C.fill_path X + 13.0, At + 12.0, 16.0 / 24.0, look.icon_path("play")
+			}
+			add_zone X, At, 40.0, 40.0, PLAY, 0, ""
+			C.set_font "Sans Bold 13"
+			C.set_color TEXT
+			C.write X + 52.0, At + 2.0, look.fitted(C, Name, W - 52.0)
+			C.set_font "Sans 12"
+			C.set_color SUBTEXT
+			str Time = TrackPath == Path ? minutes(Track.position) + " of " + minutes(Track.seconds) : "Space plays it"
+			C.write X + 52.0, At + 22.0, Time
+			At += 56.0
+		} else if !Folder && readable(Name) && Shown[I].Size < 1000000 {
+			C.set_color FIELD
+			C.fill_round_rectangle X, At, W, 150.0, CONTROL_RADIUS
+			C.set_font "Mono 10"
+			C.set_color SUBTEXT
+			double LineY = At + 8.0
+			for Line in files.lines Path {
+				if LineY > At + 132.0 {
+					break
+				}
+				str Text = look.fitted C, Line.replace("\t", "  "), W - 16.0
+				C.write X + 8.0, LineY, Text
+				LineY += 14.0
+			}
+			At += 162.0
+		} else {
+			C.set_color FIELD
+			C.fill_round_rectangle X, At, W, 96.0, CONTROL_RADIUS
+			str Icon = Folder ? "folder" : listing.kind(Name)
+			look.icon C, Icon, X + W / 2.0 - 24.0, At + 24.0, 48.0, Folder ? ACCENT : TEXT
+			At += 108.0
+		}
+		if !(!Folder && playable(Name)) {
+			C.set_font "Sans Bold 13"
+			C.set_color TEXT
+			C.write X, At, look.fitted(C, Name, W)
+			At += 28.0
+		}
+		// what it is
+		str Kind = Folder ? "Folder" : listing.kind_words(Name)
+		str Size = Folder ? folder_size(Path) : listing.size_text(Shown[I].Size)
+		draw_detail X, At, W, "Kind", Kind
+		draw_detail X, At + 20.0, W, "Size", Size
+		draw_detail X, At + 40.0, W, "Changed", said_when(Shown[I].Changed)
+		draw_detail X, At + 60.0, W, "Where", where_words(listing.parent(Path))
+	}
+
+	str folder_size const str &Path {
+		if !listing.can_open(Path) {
+			return "Can't look in it"
+		}
+		int N = (int)directories.list(Path).length
+		return N == 0 ? "Empty" : counted(N, "thing")
+	}
+
+	// a folder as Home › Music › Lessons
+	str where_words const str &Folder {
+		str Home = directories.home
+		if Folder == Home {
+			return "Home"
+		} else if Folder.starts_with Home + "/" {
+			str Rest = Folder[Home.length + 1 to]
+			return "Home › " + Rest.replace("/", " › ")
+		}
+		return Folder.copy
+	}
+
+	void draw_detail double X, double Y, double W, const str &Label, const str &Value {
+		C.set_font "Sans 12"
+		C.set_color SUBTEXT
+		C.write X, Y, Label
+		C.set_color TEXT
+		C.write X + 64.0, Y, look.fitted(C, Value, W - 64.0)
+	}
+
+	// what's selected, and what can be done with it
+	void draw_selection {
+		double X0 = (double)(SIDE + GAP)
+		double W = files_width
+		double Y0 = (double)C.height - (double)SELECTION
+		look.card_at C, X0, Y0, W, (double)SELECTION
+		C.set_font "Sans 13"
+		list str Words
+		list str Actions
+		str Says = ""
+		str More = ""
+		int N = picked_count
+		if Held.length > 0 {
+			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
+			More = searching ? "go to a folder to put them in" : "to here?"
+			if !searching {
+				Words.add Moving ? "Move here" : "Copy here"
+				Actions.add "paste"
+			}
+			Words.add "Cancel"
+			Actions.add "cancel"
+		} else if N > 0 && trash.holds(Here) && !searching {
+			Says = N.text + " selected"
+			More = "in the trash"
+			Words.add "Put back"
+			Actions.add "restore"
+			Words.add Sure ? "Really delete?" : "Delete for good"
+			Actions.add "for good"
+		} else if N > 0 {
+			long Bytes = 0
+			for i in Shown.length {
+				if Picked[i] && !Shown[i].Folder {
+					Bytes += Shown[i].Size
+				}
+			}
+			Says = N.text + " selected"
+			More = Bytes > 0 ? listing.size_text(Bytes) : ""
+			Words.add searching ? "Show where" : "Open"
+			Actions.add searching ? "where" : "open"
+			if searching {
+				Words.add "Open"
+				Actions.add "open"
+			}
+			Words.add "Copy"
+			Actions.add "copy"
+			Words.add "Move"
+			Actions.add "move"
+			Words.add "Delete"
+			Actions.add "delete"
+		} else if Note.length > 0 {
+			More = Note.copy
+		} else if !searching {
+			int Folders = 0
+			for E in Shown {
+				if E.Folder {
+					Folders++
+				}
+			}
+			More = counted(Folders, "folder") + ", " + counted((int)Shown.length - Folders, "file")
+		}
+		// the buttons, from the right (the first, in bold, is what Enter does)
+		list double Widths
+		list double Lefts
+		for i in Words.length {
+			C.set_font i == 0 ? "Sans Bold 13" : "Sans 13"
+			Widths.add C.text_width(Words[i]) + 24.0
+			Lefts.add 0.0
+		}
+		double X = X0 + W - 10.0
+		for k in Words.length {
+			long i = Words.length - 1 - k
+			X -= Widths[i]
+			Lefts[i] = X
+			X -= 8.0
+		}
+		for i in Words.length {
+			double ButtonW = Widths[i]
+			bool First = i == 0
+			bool Danger = Actions[i] == "delete" || Actions[i] == "for good"
+			str Fill = First ? ACCENT.copy : BORDER.copy
+			str Ink = First ? ON_ACCENT.copy : (Danger ? DANGER.copy : TEXT.copy)
+			if Actions[i] == "for good" && Sure {
+				Fill = DANGER.copy
+				Ink = ON_ACCENT.copy
+			} else if !First && lit(BUTTON, (int)i) {
+				Fill = TRACK.copy
+			}
+			C.set_font First ? "Sans Bold 13" : "Sans 13"
+			look.button C, Lefts[i], Y0 + 10.0, ButtonW, Words[i], Fill, Ink
+			add_zone Lefts[i], Y0 + 10.0, ButtonW, 32.0, BUTTON, (int)i, Actions[i]
+		}
+		C.set_font "Sans 13"
+		C.set_color TEXT
+		C.write X0 + 16.0, Y0 + 17.0, Says
+		if More.length > 0 {
+			double After = Says.length > 0 ? X0 + 16.0 + C.text_width(Says + " ") : X0 + 16.0
+			str Dot = Says.length > 0 ? "· " : ""
+			C.set_color SUBTEXT
+			C.write After, Y0 + 17.0, look.fitted(C, Dot + More, X - After - 8.0)
+		}
+	}
+
+	// the network drives: a card floating over the rest, by their icon
+	void draw_drives {
+		double W = 340.0
+		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 50.0 + 12.0
+		double X0 = (double)(SIDE + GAP + 4)
+		double Y0 = (double)C.height - 8.0 - H
+		// its shadow, then the card
+		C.set_color "#00000040"
+		C.fill_round_rectangle X0 + 2.0, Y0 + 8.0, W, H, CARD_RADIUS + 4.0
+		look.card_at C, X0, Y0, W, H
+		add_zone X0, Y0, W, H, POPUP, 0, ""
+		double X = X0 + 12.0
+		double Y = Y0 + 12.0
+		C.set_font "Sans Bold 11"
+		C.set_color SUBTEXT
+		C.write X + 6.0, Y + 6.0, "NETWORK DRIVES"
+		if DriveNote.length > 0 {
+			C.set_font "Sans 12"
+			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
+			C.write X0 + W - 18.0 - C.text_width(DriveNote), Y + 5.0, DriveNote
+		}
+		Y += 30.0
+		if Drives.length == 0 {
+			C.set_font "Sans 13"
+			C.set_color SUBTEXT
+			C.write X + 10.0, Y + 17.0, "None yet: type an address below"
+			Y += 52.0
+		}
+		for i in Drives.length {
+			bool On = Drives[i].Connected
+			if On || lit(DRIVE, (int)i) {
+				C.set_color BORDER
+				C.fill_round_rectangle X, Y, W - 24.0, 52.0, 10.0
+			}
+			look.icon C, "network", X + 10.0, Y + 16.0, 20.0, On ? GOOD : TEXT
+			str State = On ? "Connected" : "Connect"
+			C.set_font "Sans 12"
+			double StateW = C.text_width State
+			C.set_color On ? GOOD : TEXT
+			C.write X + W - 24.0 - 10.0 - StateW, Y + 18.0, State
+			C.set_font "Sans 13"
+			C.set_color TEXT
+			C.write X + 42.0, Y + 8.0, look.fitted(C, Drives[i].Name, W - 100.0 - StateW)
+			C.set_font "Mono 11"
+			C.set_color SUBTEXT
+			C.write X + 42.0, Y + 28.0, look.fitted(C, Drives[i].Address, W - 100.0 - StateW)
+			add_zone X, Y, W - 24.0, 52.0, DRIVE, (int)i, ""
+			Y += 52.0
+		}
+		// an address to connect to
+		Y += 6.0
+		C.set_color FIELD
+		C.fill_round_rectangle X, Y, W - 24.0, 40.0, CONTROL_RADIUS
+		C.set_font "Sans 13"
+		if Address.length > 0 {
+			C.set_color TEXT
+			str Text = look.fitted C, Address, W - 60.0
+			C.write X + 12.0, Y + 11.0, Text
+			C.fill_rectangle X + 13.0 + C.text_width(Text), Y + 10.0, 2, 20
+		} else {
+			C.set_color SUBTEXT
+			C.write X + 12.0, Y + 11.0, "smb://, sftp:// or nfs:// address"
+		}
+		add_zone X, Y, W - 24.0, 40.0, ADDRESS, 0, ""
+	}
+
+	// ---- the mouse
+
+	// the zone at X, Y: the one drawn last (on top); -1 for none
+	int zone_at double X, double Y {
+		long i = Zones.length - 1
+		while i >= 0 {
+			bool In = X >= Zones[i].X && X < Zones[i].X + Zones[i].Width && Y >= Zones[i].Y && Y < Zones[i].Y + Zones[i].Height
+			if In {
+				return (int)i
+			}
+			i--
+		}
+		return -1
+	}
+
+	void moved {
+		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
+		int Kind = Z < 0 ? 0 : Zones[Z].Kind
+		int Index = Z < 0 ? 0 : Zones[Z].Index
+		if Kind != LitKind || Index != LitIndex {
+			LitKind = Kind
+			LitIndex = Index
+			C.redraw
+		}
+	}
+
+	void wheeled {
+		double Steps = C.wheel_steps
+		if Steps > 0.0 {
+			scroll_by -1
+		} else if Steps < 0.0 {
+			scroll_by 1
+		}
+		C.redraw
+	}
+
+	void clicked {
+		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
+		C.redraw
+		if Z < 0 {
+			DrivesOpen = false
+			return
+		}
+		int Kind = Zones[Z].Kind
+		int Index = Zones[Z].Index
+		str Action = Zones[Z].Action.copy
+		// the drives card closes when anything but it is clicked
+		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS
+		if DrivesOpen && !InDrives {
+			DrivesOpen = false
+			if Kind == NETWORK {
+				return
+			}
+		}
+		if Kind == BACK {
+			go_back
+		} else if Kind == FORWARD {
+			go_forward
+		} else if Kind == CRUMB {
+			list crumb All = crumbs
+			if Index < (int)All.length {
+				go All[Index].Path, true
+			}
+		} else if Kind == PLACE {
+			str To = Places[Index].Path.copy
+			go To, true
+		} else if Kind == NETWORK {
+			open_drives
+		} else if Kind == ITEM {
+			click_item Index
+		} else if Kind == FILES {
+			pick_none
+		} else if Kind == BUTTON {
+			do_button Action
+		} else if Kind == PLAY {
+			play_or_pause
+		} else if Kind == DRIVE {
+			if Drives[Index].Connected {
+				Connecting = "find " + Drives[Index].Address
+				Gio.start "gio info '" + Drives[Index].Address.replace("'", "") + "' 2>/dev/null"
+				DrivesOpen = false
+			} else {
+				str To = Drives[Index].Address.copy
+				connect To
+			}
+		}
+	}
+
+	// a click on a thing: picks it (Ctrl: as well; Shift: and those between),
+	// a double click opens it
+	void click_item int I {
+		if C.clicks == 2 {
+			pick_only I
+			open_picked
+			return
+		}
+		if gui.ctrl_held {
+			Picked[I] = !Picked[I]
+			Cursor = I
+			Anchor = I
+		} else if gui.shift_held {
+			pick_run I
+		} else {
+			pick_only I
+		}
+		Sure = false
+	}
+
+	// ---- the keys
+
+	void typed {
+		str K = key
+		if DrivesOpen {
+			typed_in_drives K
+		} else if K == "escape" {
+			if searching {
+				Typed = ""
+				search_again
+			} else if Held.length > 0 {
+				Held.clear
+			} else {
+				pick_none
+			}
+		} else if K == "enter" {
+			open_picked
+		} else if K == "backspace" {
+			if searching {
+				Typed = without_last Typed
+				search_again
+			} else {
+				go_up
+			}
+		} else if K == "alt+left" {
+			go_back
+		} else if K == "alt+right" {
+			go_forward
+		} else if K == "alt+up" {
+			go_up
+		} else if K == "left" || K == "right" || K == "up" || K == "down" || K == "home" || K == "end" || K == "page_up" || K == "page_down" {
+			move_cursor K
+		} else if K == "delete" {
+			if trash.holds(Here) && !searching {
+				delete_for_good
+			} else {
+				delete_picked
+			}
+		} else if K == "ctrl+a" {
+			pick_all
+		} else if K == "ctrl+c" {
+			hold false
+		} else if K == "ctrl+x" {
+			hold true
+		} else if K == "ctrl+v" {
+			paste
+		} else if K == "ctrl+h" {
+			Hidden = !Hidden
+			if !searching {
+				reload
+			}
+		} else if K == " " && !searching && picked_count == 1 && playable(picked_paths[0]) {
+			play_or_pause
+		} else if is_letter K {
+			Typed = Typed + K
+			search_again
+		}
+		C.redraw
+	}
+
+	void typed_in_drives const str &K {
+		if K == "escape" {
+			DrivesOpen = false
+		} else if K == "enter" {
+			str To = Address.copy
+			connect To
+		} else if K == "backspace" {
+			Address = without_last Address
+		} else if is_letter K {
+			Address = Address + K
+		}
+	}
+
+	void move_cursor const str &K {
+		int Count = (int)Shown.length
+		if Count == 0 {
+			return
+		}
+		int Cols = columns
+		int To = Cursor
+		if K == "left" {
+			To--
+		} else if K == "right" {
+			To++
+		} else if K == "up" {
+			To -= Cols
+		} else if K == "down" {
+			To += Cols
+		} else if K == "home" {
+			To = 0
+		} else if K == "end" {
+			To = Count - 1
+		} else if K == "page_up" {
+			To -= Cols * rows_shown
+		} else if K == "page_down" {
+			To += Cols * rows_shown
+		}
+		if picked_count == 0 && (K == "left" || K == "right" || K == "up" || K == "down") {
+			To = Cursor   // the first key picks where it is
+		}
+		if To < 0 {
+			To = 0
+		}
+		if To >= Count {
+			To = Count - 1
+		}
+		pick_only To
+		show_cursor
+	}
+}
+
+// whether a key is a letter to type (one character, of any language), not
+// a key with a name
+bool is_letter const str &K {
+	if K.length == 0 {
+		return false
+	}
+	if K.length == 1 {
+		return K[0] >= ' '
+	}
+	return ((int)K[0] & 0x80) != 0
+}
+
+bool has const list int &Hits, long At {
+	for H in Hits {
+		if (long)H == At {
+			return true
+		}
+	}
+	return false
+}
+
+// "1 folder", "3 files"
+str counted int N, const str &What {
+	return N.text + " " + What + (N == 1 ? "" : "s")
+}
+
+int main int Argc, str Argv[] {
+	if Argc > 1 {
+		str Start = Argv[1].copy
+		if !Start.starts_with "/" {
+			Start = listing.join directories.current, Start
+		}
+		shell.set "CABRIDER_START", Start
+	}
+	// (Cabpatch knows it by this, for its rules)
+	shell.set "SDL_APP_ID", "cabrider"
+	rider R
+	R.run
+	return 0
+}

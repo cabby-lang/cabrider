@@ -1,0 +1,97 @@
+#!/bin/sh
+# CabRider's tests, on a home folder made for them (tests/fake_home.sh):
+#
+#  1. its parts: what's listed, a search, the trash (tests/parts.cby);
+#  2. its window, run by a script with no screen: picking, the trash,
+#     copying and moving, a search, and pictures of each;
+#  3. with Cabpatch, if it's here: run as a window there, tiled with no
+#     border (the rule cabpatch.rule "cabrider", "borderless" makes).
+#
+#   tests/run.sh ./cabrider [where-to-put-the-pictures]
+set -eu
+
+RIDER=${1:-./cabrider}
+case $RIDER in /*) ;; *) RIDER=$PWD/$RIDER ;; esac
+SHOTS=${2:-}
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK=$(mktemp -d)
+FAILED=0
+PID=
+finish() {
+	[ -n "$PID" ] && kill "$PID" 2>/dev/null || true
+	[ "$FAILED" = 0 ] || { [ -f "$WORK/log" ] && { echo "--- the log"; cat "$WORK/log"; }; }
+	rm -rf "$WORK"
+}
+trap finish EXIT
+fail() { echo "FAIL: $*"; FAILED=1; exit 1; }
+ok() { echo "ok   $*"; }
+
+export HOME=$WORK/home LANG=C.UTF-8
+"$HERE/fake_home.sh" "$HOME"
+L=$HOME/Music/Lessons
+TRASH=$HOME/.local/share/Trash/files
+
+# ---- 1. its parts
+cabby "$HERE/parts.cby" "$HOME" || fail "its parts"
+
+# ---- 2. its window, by a script
+# (1000 by 700: four columns of tiles, 163 apart, 112 down, the first's
+# middle at 155, 126; things found 58 apart, the first's middle at 96)
+shot() { [ -n "$SHOTS" ] && echo "shot $SHOTS/$1.png;" || true; }
+run() { CABBY_GUI_SCRIPT="wait 100; $1 close" "$RIDER" "$L" >"$WORK/log" 2>&1 || fail "the window: $1"; }
+
+run "$(shot lessons) press 1 644 238; $(shot picked) key delete; wait 50; $(shot deleted)"
+[ -f "$TRASH/warmups.txt" ] && [ ! -f "$L/warmups.txt" ] || fail "Delete: to the trash"
+ok "a file picked, and Delete: to the trash"
+
+run "press 1 644 126; key ctrl+c; double 1 481 126; key ctrl+v; wait 50; $(shot copied)"
+[ -f "$L/Scales/chord-chart.png" ] && [ -f "$L/chord-chart.png" ] || fail "Ctrl+C, a folder opened, Ctrl+V: a copy"
+ok "Ctrl+C, a double click into a folder, Ctrl+V: a copy there"
+
+run "press 1 318 238; key ctrl+x; double 1 318 126; key ctrl+v; key backspace; wait 50"
+[ -f "$L/Backing tracks/lesson-12-notes.pdf" ] && [ ! -f "$L/lesson-12-notes.pdf" ] || fail "Ctrl+X, Ctrl+V: moved"
+ok "Ctrl+X, then Ctrl+V in another folder: moved"
+
+run "key b; key l; key e; key s; key s; wait 300; $(shot found) press 1 300 96; key delete; wait 50"
+[ -f "$TRASH/blessed-12-bar.mid" ] || fail "typing searches below here: 'bless' found blessed-12-bar.mid"
+ok "typing searched below here, and what it found went to the trash"
+
+run "key alt+up; key alt+left; key left; key enter; wait 50; key backspace; key escape; key ctrl+h; key ctrl+a; wait 50; $(shot keys)"
+ok "the keys: up, back, Enter, Backspace, Escape, Ctrl+H, Ctrl+A"
+
+# ---- 3. with Cabpatch
+if ! command -v cabpatch >/dev/null; then
+	echo "(no cabpatch: not run in it)"
+	echo "all passed"
+	exit 0
+fi
+XDG_RUNTIME_DIR=$WORK/run
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export XDG_RUNTIME_DIR XDG_CONFIG_HOME=$WORK/config
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
+export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEO_DRIVER=wayland
+unset WAYLAND_DISPLAY DISPLAY CABPATCH_SOCKET CABBY_GUI_SCRIPT
+msg() { cabpatch msg "$@"; }
+wait_until() {
+	what=$1
+	shift
+	n=0
+	until msg "$what" 2>/dev/null | grep -q "$@"; do
+		[ "$n" -lt 100 ] || fail "waited for '$*' in $what: $(msg "$what" 2>/dev/null)"
+		sleep 0.1
+		n=$((n + 1))
+	done
+}
+cabpatch >"$WORK/log" 2>&1 &
+PID=$!
+export WAYLAND_DISPLAY=wayland-0
+wait_until workspaces .
+msg rule cabrider borderless >/dev/null
+msg spawn "$RIDER" "$L" >/dev/null
+wait_until windows '^cabrider 1 .* borderless'
+ok "in Cabpatch: tiled, with no border ($(msg windows | grep '^cabrider'))"
+sleep 1
+pgrep -f "$RIDER" >/dev/null || fail "CabRider carries on"
+ok "and carrying on"
+echo "all passed"

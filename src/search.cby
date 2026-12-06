@@ -1,0 +1,186 @@
+// search.cby -- looking for things everywhere below a folder, by letters
+// in order: "less12" finds "lesson-12-take-3.wav" (l, e, s, s, 1, 2), and
+// the closer together the letters, and the more of them at the start of a
+// word, the higher it comes.
+//
+// It looks a few hundred things at a time, from a timer, so the window
+// keeps answering while it does; what it's found is shown as it finds it.
+
+use directories
+use local listing
+
+const int MOST_FOUND = 200
+const int LOOK_AT_ONCE = 600   // things looked at each step
+
+// whether the letters of Query are in Name in order (case left aside): how
+// well they match (higher is better), or -1; Hits are the letters matched
+int search.score const str &Query, const str &Name, list int &Hits {
+	str Q = Query.lower
+	str N = Name.lower
+	Hits.clear
+	if Q.length == 0 {
+		return 0
+	}
+	// try from each place the first letter is, and keep the best
+	int Best = -1
+	list int Tried
+	for Start in N.length {
+		if N[Start] != Q[0] {
+			continue
+		}
+		Tried.clear
+		long At = (long)Start
+		int Score = 0
+		long Previous = -2
+		for k in Q.length {
+			while At < N.length && N[At] != Q[k] {
+				At++
+			}
+			if At >= N.length {
+				Score = -1
+				break
+			}
+			Score += 10
+			if At == Previous + 1 {
+				Score += 15
+			}
+			if search.starts_word Name, At {
+				Score += 12
+			}
+			Tried.add (int)At
+			Previous = At
+			At++
+		}
+		if Score < 0 {
+			break   // (starting later can only find less)
+		}
+		Score -= (int)(N.length / 4) + Start
+		if Score > Best {
+			Best = Score
+			Hits.clear
+			for h in Tried {
+				Hits.add h
+			}
+		}
+	}
+	return Best
+}
+
+// whether a word starts at byte At of Name: its first letter, after a
+// space, -, _ or ., or a capital after a small letter
+bool search.starts_word const str &Name, long At {
+	if At == 0 {
+		return true
+	}
+	char Before = Name[At - 1]
+	if Before == ' ' || Before == '-' || Before == '_' || Before == '.' {
+		return true
+	}
+	return Before >= 'a' && Before <= 'z' && Name[At] >= 'A' && Name[At] <= 'Z'
+}
+
+// a search going on: start it, and step it until it's done
+object search {
+	str Query
+	str Root
+	list str Waiting     // folders still to look in
+	list entry Found     // best first
+	list int Scores      // how well each of Found matched
+	bool Going           // still looking
+	long Looked          // how many things it has looked at
+
+	void begin const str &From, const str &Letters {
+		Root = From.copy
+		Query = Letters.copy
+		Waiting.clear
+		Found.clear
+		Scores.clear
+		Looked = 0
+		Going = Query.length > 0
+		if Going {
+			Waiting.add Root.copy
+		}
+	}
+
+	// looks at the next few hundred things; whether anything new was found
+	bool step {
+		if !Going {
+			return false
+		}
+		bool Changed = false
+		int Budget = LOOK_AT_ONCE
+		while Budget > 0 && Waiting.length > 0 {
+			long Last = Waiting.length - 1
+			str Folder = Waiting[Last].copy
+			Waiting.remove_at Last
+			if !listing.can_open(Folder) {
+				continue
+			}
+			directory D = directories.open Folder
+			list str Names = D.names
+			for Name in Names {
+				Budget--
+				Looked++
+				if Name.starts_with(".") || !D.has(Name) {
+					continue
+				}
+				bool IsFolder = D.is_directory(Name) && !D.is_link(Name)
+				str Path = listing.join Folder, Name
+				if IsFolder {
+					Waiting.add Path.copy
+				}
+				list int Hits
+				int Score = search.score Query, Name, Hits
+				if Score >= 0 {
+					entry E
+					E.Name = Name.copy
+					E.Path = Path.copy
+					E.Folder = IsFolder
+					E.Size = IsFolder ? -1 : D.size(Name)
+					E.Changed = D.changed Name
+					E.Where = search.where Root, Folder
+					E.Hits = Hits
+					if add E, Score {
+						Changed = true
+					}
+				}
+			}
+		}
+		if Waiting.length == 0 {
+			Going = false
+			Changed = true
+		}
+		return Changed
+	}
+
+	// E into Found, in its place by Score; whether it went in
+	bool add const entry &E, int Score {
+		long At = Found.length
+		while At > 0 && Scores[At - 1] < Score {
+			At--
+		}
+		if At >= MOST_FOUND {
+			return false
+		}
+		Found.insert At, E.copy
+		Scores.insert At, Score
+		long Last = Found.length - 1
+		if Last >= MOST_FOUND {
+			Found.remove_at Last
+			Scores.remove_at Last
+		}
+		return true
+	}
+}
+
+// where Folder is, from Root: "Music › Lessons" ("" for Root itself)
+str search.where const str &Root, const str &Folder {
+	if Folder.length <= Root.length {
+		return ""
+	}
+	str Rest = Folder[Root.length to]
+	if Rest.starts_with "/" {
+		Rest = Rest[1 to]
+	}
+	return Rest.replace "/", " › "
+}
