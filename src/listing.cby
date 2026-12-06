@@ -1,0 +1,270 @@
+// listing.cby -- what's in a folder, as CabRider shows it: folders first,
+// then files, each alphabetical (as a person reads them: "b" before "C",
+// "lesson 2" before "lesson 10"); and what kind of thing each one is.
+
+use directories
+
+struct entry {
+	str Name
+	str Path
+	bool Folder
+	long Size       // bytes (a folder: how many things are in it, -1 if it can't be read)
+	long Changed    // seconds since 1970
+	str Where       // found by a search: the folders it's in, from where the search began
+	list int Hits   // found by a search: the letters of Name that matched
+}
+
+// whether A comes before B: case left aside, and numbers in them as numbers
+bool listing.before const str &A, const str &B {
+	str X = A.lower
+	str Y = B.lower
+	long i = 0
+	long j = 0
+	while i < X.length && j < Y.length {
+		if listing.is_digit(X[i]) && listing.is_digit(Y[j]) {
+			long StartX = i
+			long StartY = j
+			while i < X.length && listing.is_digit(X[i]) {
+				i++
+			}
+			while j < Y.length && listing.is_digit(Y[j]) {
+				j++
+			}
+			// as numbers: leading zeros left aside, the longer is bigger
+			while StartX < i - 1 && X[StartX] == '0' {
+				StartX++
+			}
+			while StartY < j - 1 && Y[StartY] == '0' {
+				StartY++
+			}
+			str M = X[StartX to i - 1]
+			str N = Y[StartY to j - 1]
+			if M.length != N.length {
+				return M.length < N.length
+			}
+			if M != N {
+				return M < N
+			}
+		} else {
+			if X[i] != Y[j] {
+				return X[i] < Y[j]
+			}
+			i++
+			j++
+		}
+	}
+	if X.length - i != Y.length - j {
+		return X.length - i < Y.length - j
+	}
+	return A < B
+}
+
+bool listing.is_digit char C {
+	return C >= '0' && C <= '9'
+}
+
+// the folder's things, folders first and then files, each alphabetical;
+// names starting "." left out unless Hidden
+list entry listing.read const str &Folder, bool Hidden {
+	list entry Folders
+	list entry Files
+	if !listing.can_open(Folder) {
+		return Folders
+	}
+	directory D = directories.open Folder
+	for Name in D.names {
+		if !Hidden && Name.starts_with(".") {
+			continue
+		}
+		entry E
+		E.Name = Name.copy
+		E.Path = listing.join Folder, Name
+		if !D.has(Name) {
+			// a link to what isn't there now: shown, as a file of nothing
+			Files.add E
+			continue
+		}
+		E.Folder = D.is_directory Name
+		E.Changed = D.changed Name
+		if E.Folder {
+			E.Size = -1
+			Folders.add E
+		} else {
+			E.Size = D.size Name
+			Files.add E
+		}
+	}
+	listing.sort Folders
+	listing.sort Files
+	for F in Files {
+		Folders.add F.copy
+	}
+	return Folders
+}
+
+extern int access str path, int mode
+
+// whether a folder is there and can be looked in (read, and gone into)
+bool listing.can_open const str &Folder {
+	return directories.exists(Folder) && access(Folder, 5) == 0
+}
+
+// sorted in place: a merge sort, as folders can hold thousands
+void listing.sort list entry &Entries {
+	if Entries.length < 2 {
+		return
+	}
+	list entry Left
+	list entry Right
+	long Half = Entries.length / 2
+	for i in Entries.length {
+		if (long)i < Half {
+			Left.add Entries[i].copy
+		} else {
+			Right.add Entries[i].copy
+		}
+	}
+	listing.sort Left
+	listing.sort Right
+	Entries.clear
+	long i = 0
+	long j = 0
+	while i < Left.length || j < Right.length {
+		bool TakeLeft = j >= Right.length || (i < Left.length && !listing.before(Right[j].Name, Left[i].Name))
+		if TakeLeft {
+			Entries.add Left[i].copy
+			i++
+		} else {
+			Entries.add Right[j].copy
+			j++
+		}
+	}
+}
+
+// a folder and a name in it, as one path
+str listing.join const str &Folder, const str &Name {
+	if Folder.ends_with "/" {
+		return Folder + Name
+	}
+	return Folder + "/" + Name
+}
+
+// the folder a path is in ("/" for "/" itself)
+str listing.parent const str &Path {
+	long Last = -1
+	for i in Path.length {
+		if Path[i] == '/' {
+			Last = (long)i
+		}
+	}
+	if Last <= 0 {
+		return "/"
+	}
+	return Path[0 to Last - 1]
+}
+
+// the last part of a path
+str listing.name_of const str &Path {
+	if Path == "/" {
+		return "/"
+	}
+	long Last = -1
+	for i in Path.length {
+		if Path[i] == '/' {
+			Last = (long)i
+		}
+	}
+	return Path[Last + 1 to]
+}
+
+// what kind of thing a file is, by its name's ending: the icon it gets
+str listing.kind const str &Name {
+	str N = Name.lower
+	list str Images = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".tif", ".tiff", ".heic", ".avif"}
+	list str Sounds = {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".aif", ".aiff", ".mid", ".midi"}
+	list str Videos = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
+	list str Archives = {".zip", ".tar", ".gz", ".xz", ".zst", ".bz2", ".7z", ".rar", ".deb", ".iso"}
+	list str Code = {".cby", ".hby", ".c", ".h", ".py", ".js", ".ts", ".rs", ".go", ".sh", ".qml", ".json", ".toml", ".yml", ".yaml", ".html", ".css", ".xml", ".mk"}
+	list str Writing = {".txt", ".md", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".csv", ".xlsx", ".ods", ".tex", ".epub"}
+	for E in Images {
+		if N.ends_with E {
+			return "image"
+		}
+	}
+	for E in Sounds {
+		if N.ends_with E {
+			return "audio"
+		}
+	}
+	for E in Videos {
+		if N.ends_with E {
+			return "video"
+		}
+	}
+	for E in Archives {
+		if N.ends_with E {
+			return "archive"
+		}
+	}
+	for E in Code {
+		if N.ends_with E {
+			return "code"
+		}
+	}
+	for E in Writing {
+		if N.ends_with E {
+			return "doc"
+		}
+	}
+	if N == "makefile" || N == "license" || N.starts_with("readme") {
+		return "doc"
+	}
+	return "file"
+}
+
+// how a file's kind is said in the preview: "WAV sound", "PNG picture"
+str listing.kind_words const str &Name {
+	str Kind = listing.kind Name
+	str Ending = ""
+	long Dot = -1
+	for i in Name.length {
+		if Name[i] == '.' {
+			Dot = (long)i
+		}
+	}
+	if Dot > 0 {
+		Ending = Name[Dot + 1 to].upper + " "
+	}
+	if Kind == "image" {
+		return Ending + "picture"
+	} else if Kind == "audio" {
+		return Ending + "sound"
+	} else if Kind == "video" {
+		return Ending + "video"
+	} else if Kind == "archive" {
+		return Ending + "archive"
+	} else if Kind == "code" {
+		return Ending + "code"
+	} else if Kind == "doc" {
+		return Ending + "document"
+	}
+	return Ending.length > 0 ? Ending + "file" : "File"
+}
+
+// a size as a person reads it: "96 KB", "4.2 MB"
+str listing.size_text long Bytes {
+	if Bytes < 1000 {
+		return Bytes.text + (Bytes == 1 ? " byte" : " bytes")
+	}
+	list str Units = {"KB", "MB", "GB", "TB"}
+	double N = (double)Bytes
+	int U = -1
+	while N >= 1000.0 && U < 3 {
+		N = N / 1000.0
+		U++
+	}
+	if N < 10.0 {
+		return N.text(1) + " " + Units[U]
+	}
+	return ((long)(N + 0.5)).text + " " + Units[U]
+}

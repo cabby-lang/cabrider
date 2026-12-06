@@ -1,0 +1,100 @@
+// drives.cby -- network drives: the ones kept (each one connected to
+// once), and which are connected now. GIO does the connecting (gio mount),
+// as GNOME's file managers do, so a drive connected in one is connected
+// in the others, and passwords kept in the keyring are used.
+
+use files
+use directories
+use local listing
+
+struct drive {
+	str Name       // "Shared on nas"
+	str Address    // "smb://nas/Shared"
+	bool Connected
+}
+
+str drives.file {
+	return directories.save_folder("cabrider") + "/drives"
+}
+
+// an address without a / on its end, so two ways of writing it match
+str drives.plain const str &Address {
+	str A = Address.copy
+	while A.ends_with("/") && !A.ends_with("://") {
+		A = A[0 to A.length - 2]
+	}
+	return A
+}
+
+// a name for an address: "Shared on nas" for smb://nas/Shared
+str drives.name_for const str &Address {
+	str A = drives.plain Address
+	long Start = A.find "://"
+	if Start < 0 {
+		return A
+	}
+	str Rest = A[Start + 3 to]
+	long At = Rest.find "@"
+	if At >= 0 {
+		Rest = Rest[At + 1 to]
+	}
+	long Slash = Rest.find "/"
+	if Slash < 0 {
+		return Rest
+	}
+	str Host = Rest[0 to Slash - 1]
+	return listing.name_of(Rest) + " on " + Host
+}
+
+// the drives kept, in the order they were first connected to
+list drive drives.kept {
+	list drive Out
+	if !files.exists(drives.file) {
+		return Out
+	}
+	for Line in files.lines drives.file {
+		long Tab = Line.find "\t"
+		if Tab <= 0 {
+			continue
+		}
+		drive D
+		D.Name = Line[0 to Tab - 1]
+		D.Address = Line[Tab + 1 to]
+		Out.add D
+	}
+	return Out
+}
+
+// keeps a drive (once)
+void drives.keep const str &Address {
+	str A = drives.plain Address
+	for D in drives.kept {
+		if D.Address == A {
+			return
+		}
+	}
+	files.append drives.file, drives.name_for(A) + "\t" + A + "\n"
+}
+
+// a line of `gio mount -l` that's a network drive connected: its address
+// ("" if it isn't one): "Mount(0): Shared on nas -> smb://nas/Shared/"
+str drives.mounted_address const str &Line {
+	long Arrow = Line.find " -> "
+	if Arrow < 0 || Line.find("Mount(") < 0 {
+		return ""
+	}
+	str Address = Line[Arrow + 4 to]
+	list str Network = {"smb://", "sftp://", "nfs://", "ftp://", "ftps://", "dav://", "davs://", "afp://", "ssh://"}
+	for N in Network {
+		if Address.starts_with N {
+			return drives.plain Address
+		}
+	}
+	return ""
+}
+
+// whether an address is one CabRider can connect to
+bool drives.is_address const str &Text {
+	long At = Text.find "://"
+	return At > 0 && At + 3 < Text.length
+}

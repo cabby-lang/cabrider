@@ -1,0 +1,176 @@
+// trash.cby -- deleting to the trash, and back: the freedesktop.org trash
+// that file managers share (~/.local/share/Trash), so what CabRider
+// deletes can be put back from any of them, and the other way around.
+// And copying and moving, which deleting and putting back are kinds of.
+
+use files
+use dates
+use shell
+use directories
+use local listing
+
+str trash.folder {
+	return directories.home + "/.local/share/Trash"
+}
+
+// where the trash keeps what's in it
+str trash.files {
+	return trash.folder + "/files"
+}
+
+// whether Path is in the trash (or is it)
+bool trash.holds const str &Path {
+	return Path.starts_with trash.files
+}
+
+// a name for Name in Folder that isn't taken: "notes.txt", then
+// "notes (2).txt", "notes (3).txt"...
+str trash.free_name const str &Folder, const str &Name {
+	if !trash.taken(listing.join(Folder, Name)) {
+		return Name.copy
+	}
+	str Stem = Name.copy
+	str Ending = ""
+	long Dot = -1
+	for i in Name.length {
+		if Name[i] == '.' {
+			Dot = (long)i
+		}
+	}
+	if Dot > 0 {
+		Stem = Name[0 to Dot - 1]
+		Ending = Name[Dot to]
+	}
+	int N = 2
+	while trash.taken listing.join(Folder, Stem + " (" + N.text + ")" + Ending) {
+		N++
+	}
+	return Stem + " (" + N.text + ")" + Ending
+}
+
+bool trash.taken const str &Path {
+	return files.exists(Path) || directories.exists(Path)
+}
+
+// a path as the trash's .trashinfo has it: its odd letters as %XX
+str trash.encoded const str &Path {
+	str Out = ""
+	str Hex = "0123456789ABCDEF"
+	for i in Path.length {
+		int B = (int)Path[i] & 0xFF
+		bool Plain = (B >= 'a' && B <= 'z') || (B >= 'A' && B <= 'Z') || (B >= '0' && B <= '9')
+		Plain = Plain || B == '/' || B == '-' || B == '_' || B == '.' || B == '~'
+		if Plain {
+			Out = Out + Path[i to i]
+		} else {
+			Out = Out + "%" + Hex[B / 16 to B / 16] + Hex[B % 16 to B % 16]
+		}
+	}
+	return Out
+}
+
+str trash.decoded const str &Text {
+	list int Bytes
+	long i = 0
+	while i < Text.length {
+		if Text[i] == '%' && i + 2 < Text.length {
+			Bytes.add trash.hex_digit(Text[i + 1]) * 16 + trash.hex_digit(Text[i + 2])
+			i += 3
+		} else {
+			Bytes.add (int)Text[i] & 0xFF
+			i++
+		}
+	}
+	str Out = ""
+	for B in Bytes {
+		Out = Out + ((char)B).text
+	}
+	return Out
+}
+
+int trash.hex_digit char C {
+	if C >= '0' && C <= '9' {
+		return (int)(C - '0')
+	} else if C >= 'a' && C <= 'f' {
+		return (int)(C - 'a') + 10
+	} else if C >= 'A' && C <= 'F' {
+		return (int)(C - 'A') + 10
+	}
+	return 0
+}
+
+// moves something (a file or a whole folder) to the trash; whether it went
+bool trash.put const str &Path {
+	directories.make trash.files
+	directories.make trash.folder + "/info"
+	str Name = trash.free_name trash.files, listing.name_of(Path)
+	date_time Now = dates.now
+	str Info = "[Trash Info]\nPath=" + trash.encoded(Path) + "\nDeletionDate=" + Now.format("yyyy-mm-dd") + "T" + Now.format("hh:mm:ss") + "\n"
+	str InfoFile = trash.folder + "/info/" + Name + ".trashinfo"
+	files.write InfoFile, Info
+	if !trash.move_to(Path, listing.join(trash.files, Name)) {
+		files.delete InfoFile
+		return false
+	}
+	return true
+}
+
+// where something in the trash came from ("": it isn't known)
+str trash.came_from const str &Path {
+	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	if !files.exists(InfoFile) {
+		return ""
+	}
+	for Line in files.lines InfoFile {
+		if Line.starts_with "Path=" {
+			str Coded = Line[5 to]
+			return trash.decoded Coded
+		}
+	}
+	return ""
+}
+
+// puts something in the trash back where it was (with another name if
+// that's taken now); whether it went
+bool trash.restore const str &Path {
+	str Was = trash.came_from Path
+	if Was.length == 0 {
+		return false
+	}
+	str Folder = listing.parent Was
+	directories.make Folder
+	str Into = listing.join Folder, trash.free_name(Folder, listing.name_of(Was))
+	if !trash.move_to(Path, Into) {
+		return false
+	}
+	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	if files.exists InfoFile {
+		files.delete InfoFile
+	}
+	return true
+}
+
+// deletes something in the trash for good
+bool trash.delete_for_good const str &Path {
+	if !trash.holds(Path) {
+		return false   // (only ever from the trash)
+	}
+	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	if files.exists InfoFile {
+		files.delete InfoFile
+	}
+	list str Command = {"rm", "-rf", "--", Path.copy}
+	return shell.program_status(Command) == 0
+}
+
+// moves a file or a folder (across disks too); whether it went
+bool trash.move_to const str &From, const str &To {
+	list str Command = {"mv", "-n", "--", From.copy, To.copy}
+	return shell.program_status(Command) == 0 && trash.taken(To)
+}
+
+// copies a file or a folder, and everything in it; whether it went
+bool trash.copy_to const str &From, const str &To {
+	list str Command = {"cp", "-a", "-n", "--", From.copy, To.copy}
+	return shell.program_status(Command) == 0
+}
