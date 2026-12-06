@@ -10,8 +10,8 @@ on:
 env:
   # branches to build with while what CabRider needs waits in them (main
   # once they're merged and gone)
-  CABBY_REF: see-through
-  CABPATCH_REF: rules
+  CABBY_REF: main
+  CABPATCH_REF: main
 
 jobs:
   arch:
