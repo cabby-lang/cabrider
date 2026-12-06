@@ -5,6 +5,7 @@
 #   make test       its tests (tests/run.sh): its parts, its window run by a
 #                   script with no screen, and, if cabpatch is here, in Cabpatch
 #   make install    into $(PREFIX)/bin, with a .desktop file
+#   make uninstall  takes them out again
 #
 # Needs Cabby 1.83.0 or newer (see-through windows, double clicks, the wheel).
 
@@ -29,7 +30,10 @@ install: cabrider
 	install -Dm755 cabrider $(DESTDIR)$(PREFIX)/bin/cabrider
 	install -Dm644 cabrider.desktop $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
 
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/cabrider $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
+
 clean:
 	rm -f cabrider
 
-.PHONY: all check test install clean
+.PHONY: all check test install uninstall clean

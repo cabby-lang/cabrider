@@ -53,7 +53,7 @@ one is still to come.
 ```sh
 make            # cabrider
 make test       # its tests (Cabpatch's part only if cabpatch is installed)
-sudo make install
+sudo make install   # (sudo make uninstall takes it out again)
 ```
 
 It needs Cabby 1.83.0 or newer. For Cabpatch to tile it with no border,
