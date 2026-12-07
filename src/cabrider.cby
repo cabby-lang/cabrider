@@ -673,6 +673,12 @@ object rider : gui.window {
 		}
 	}
 
+	// a card's edge: lit on every card while the window has the keys (as
+	// Cabpatch's border would be, round the whole window), plain without
+	str edge {
+		return has_focus ? ACCENT.copy : BORDER.copy
+	}
+
 	void focused {
 		C.redraw
 	}
@@ -793,7 +799,8 @@ object rider : gui.window {
 
 	void draw_path_bar {
 		double W = (double)C.width
-		look.card_at C, 0.0, 0.0, W, (double)TOP
+		str CardEdge = edge
+		look.card_edged C, 0.0, 0.0, W, (double)TOP, CardEdge
 		// back and forward
 		draw_arrow 10.0, "left", BACK, Back.length > 0
 		draw_arrow 46.0, "right", FORWARD, Forward.length > 0
@@ -900,7 +907,8 @@ object rider : gui.window {
 	void draw_places {
 		double Y0 = (double)(TOP + GAP)
 		double H = (double)C.height - Y0
-		look.card_at C, 0.0, Y0, (double)SIDE, H
+		str CardEdge = edge
+		look.card_edged C, 0.0, Y0, (double)SIDE, H, CardEdge
 		int In = place_here
 		for i in Places.length {
 			double Y = Y0 + 10.0 + 46.0 * (double)i
@@ -933,7 +941,7 @@ object rider : gui.window {
 		double Y0 = (double)(TOP + GAP)
 		double W = files_width
 		double H = files_height
-		str Edge = has_focus ? ACCENT.copy : BORDER.copy
+		str Edge = edge
 		look.card_edged C, X0, Y0, W, H, Edge
 		add_zone X0, Y0, W, H, FILES, 0, ""
 		C.set_font "Sans 13"
@@ -1069,7 +1077,8 @@ object rider : gui.window {
 		double X0 = (double)C.width - (double)PREVIEW
 		double Y0 = (double)(TOP + GAP)
 		double H = (double)C.height - Y0
-		look.card_at C, X0, Y0, (double)PREVIEW, H
+		str CardEdge = edge
+		look.card_edged C, X0, Y0, (double)PREVIEW, H, CardEdge
 		double X = X0 + 16.0
 		double Y = Y0 + 16.0
 		double W = (double)PREVIEW - 32.0
@@ -1241,7 +1250,8 @@ object rider : gui.window {
 		double X0 = (double)(SIDE + GAP)
 		double W = files_width
 		double Y0 = (double)C.height - (double)SELECTION
-		look.card_at C, X0, Y0, W, (double)SELECTION
+		str CardEdge = edge
+		look.card_edged C, X0, Y0, W, (double)SELECTION, CardEdge
 		C.set_font "Sans 13"
 		list str Words
 		list str Actions
@@ -1347,7 +1357,8 @@ object rider : gui.window {
 		// its shadow, then the card
 		C.set_color "#00000040"
 		C.fill_round_rectangle X0 + 2.0, Y0 + 8.0, W, H, CARD_RADIUS + 4.0
-		look.card_at C, X0, Y0, W, H
+		str CardEdge = edge
+		look.card_edged C, X0, Y0, W, H, CardEdge
 		add_zone X0, Y0, W, H, POPUP, 0, ""
 		double X = X0 + 12.0
 		double Y = Y0 + 12.0
