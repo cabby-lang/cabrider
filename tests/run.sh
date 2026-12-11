@@ -17,10 +17,17 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d)
 FAILED=0
 PID=
+BUS=
 finish() {
 	[ -n "$PID" ] && kill "$PID" 2>/dev/null || true
+	[ -n "$BUS" ] && kill "$BUS" 2>/dev/null || true
 	[ "$FAILED" = 0 ] || { [ -f "$WORK/log" ] && { echo "--- the log"; cat "$WORK/log"; }; }
-	rm -rf "$WORK"
+	[ "$FAILED" = 0 ] || { [ -f "$WORK/rider.log" ] && { echo "--- what CabRider said"; cat "$WORK/rider.log"; }; }
+	# (what a desktop's helpers mounted in the runtime folder, if any did)
+	for Mount in "$WORK/run/doc" "$WORK/run/gvfs"; do
+		[ -d "$Mount" ] && { fusermount -u "$Mount" 2>/dev/null || fusermount3 -u "$Mount" 2>/dev/null || true; }
+	done
+	rm -rf "$WORK" 2>/dev/null || true
 }
 trap finish EXIT
 fail() { echo "FAIL: $*"; FAILED=1; exit 1; }
@@ -71,6 +78,16 @@ chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_RUNTIME_DIR XDG_CONFIG_HOME=$WORK/config
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
 export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEO_DRIVER=wayland CABPATCH_LOG=-
+# (none of the desktop's helpers: the files here are local, and gio, with
+# a runtime folder of its own, would start gvfs and wait for it)
+export GIO_USE_VFS=local GTK_USE_PORTAL=0 GDK_DEBUG=no-portals
+# (a D-Bus session of its own, not this desktop's)
+if command -v dbus-daemon >/dev/null; then
+	Said=$(dbus-daemon --session --fork --print-address=1 --print-pid=1)
+	DBUS_SESSION_BUS_ADDRESS=$(echo "$Said" | sed -n 1p)
+	BUS=$(echo "$Said" | sed -n 2p)
+	export DBUS_SESSION_BUS_ADDRESS
+fi
 # (what a first config.cby starts, that may be installed here, does
 # nothing: the test sees only CabRider, on any computer)
 mkdir -p "$WORK/bin"
@@ -96,7 +113,10 @@ PID=$!
 export WAYLAND_DISPLAY=wayland-0
 wait_until workspaces .
 msg rule cabrider borderless >/dev/null
-msg spawn "$RIDER" "$L" >/dev/null
+# (what it says kept, to show if its window doesn't come)
+printf '#!/bin/sh\nexec "%s" "$@" >"%s" 2>&1\n' "$RIDER" "$WORK/rider.log" >"$WORK/bin/rider"
+chmod +x "$WORK/bin/rider"
+msg spawn "$WORK/bin/rider" "$L" >/dev/null
 wait_until windows '^cabrider 1 .* borderless'
 ok "in Cabpatch: tiled, with no border ($(msg windows | grep '^cabrider'))"
 sleep 1
