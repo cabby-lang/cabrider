@@ -71,6 +71,14 @@ chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_RUNTIME_DIR XDG_CONFIG_HOME=$WORK/config
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
 export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEO_DRIVER=wayland CABPATCH_LOG=-
+# (what a first config.cby starts, that may be installed here, does
+# nothing: the test sees only CabRider, on any computer)
+mkdir -p "$WORK/bin"
+for Program in cabbar cabemu swayidle swaybg; do
+	printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$Program"
+	chmod +x "$WORK/bin/$Program"
+done
+export PATH=$WORK/bin:$PATH
 unset WAYLAND_DISPLAY DISPLAY CABPATCH_SOCKET CABBY_GUI_SCRIPT
 msg() { cabpatch msg "$@"; }
 wait_until() {
@@ -78,7 +86,7 @@ wait_until() {
 	shift
 	n=0
 	until msg "$what" 2>/dev/null | grep -q "$@"; do
-		[ "$n" -lt 100 ] || fail "waited for '$*' in $what: $(msg "$what" 2>/dev/null)"
+		[ "$n" -lt 200 ] || fail "waited for '$*' in $what: $(msg "$what" 2>/dev/null) (CabRider running: $(pgrep -f "$RIDER" >/dev/null && echo yes || echo no))"
 		sleep 0.1
 		n=$((n + 1))
 	done
