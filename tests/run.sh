@@ -22,7 +22,7 @@ finish() {
 	[ -n "$PID" ] && kill "$PID" 2>/dev/null || true
 	[ -n "$BUS" ] && kill "$BUS" 2>/dev/null || true
 	[ "$FAILED" = 0 ] || { [ -f "$WORK/log" ] && { echo "--- the log"; cat "$WORK/log"; }; }
-	[ "$FAILED" = 0 ] || { [ -f "$WORK/rider.log" ] && { echo "--- what CabRider said"; cat "$WORK/rider.log"; }; }
+	[ "$FAILED" = 0 ] || { [ -f "$WORK/rider.log" ] && { echo "--- what CabRider said (its last 150 lines)"; tail -n 150 "$WORK/rider.log"; }; }
 	# (what a desktop's helpers mounted in the runtime folder, if any did)
 	for Mount in "$WORK/run/doc" "$WORK/run/gvfs"; do
 		[ -d "$Mount" ] && { fusermount -u "$Mount" 2>/dev/null || fusermount3 -u "$Mount" 2>/dev/null || true; }
@@ -98,11 +98,17 @@ done
 export PATH=$WORK/bin:$PATH
 unset WAYLAND_DISPLAY DISPLAY CABPATCH_SOCKET CABBY_GUI_SCRIPT
 msg() { cabpatch msg "$@"; }
+# (CabRider stopped, where it is: gdb, if it's under it, says where)
+stop_rider() {
+	pkill -INT -f "^$RIDER" 2>/dev/null || true
+	sleep 3
+}
 wait_until() {
 	what=$1
 	shift
 	n=0
 	until msg "$what" 2>/dev/null | grep -q "$@"; do
+		[ "$n" -lt 200 ] || stop_rider
 		[ "$n" -lt 200 ] || fail "waited for '$*' in $what: $(msg "$what" 2>/dev/null) (CabRider running: $(pgrep -f "$RIDER" >/dev/null && echo yes || echo no))"
 		sleep 0.1
 		n=$((n + 1))
@@ -113,8 +119,17 @@ PID=$!
 export WAYLAND_DISPLAY=wayland-0
 wait_until workspaces .
 msg rule cabrider borderless >/dev/null
-# (what it says kept, to show if its window doesn't come)
-printf '#!/bin/sh\nexec "%s" "$@" >"%s" 2>&1\n' "$RIDER" "$WORK/rider.log" >"$WORK/bin/rider"
+# (what it says kept, to show if its window doesn't come: what it asks of
+# Cabpatch, and SDL's own account; and, under gdb if it's here, where it
+# was when it's stopped)
+cat >"$WORK/bin/rider" <<RIDER
+#!/bin/sh
+export WAYLAND_DEBUG=client SDL_LOGGING='*=debug'
+if command -v gdb >/dev/null; then
+	exec gdb -q -batch -iex 'set debuginfod enabled off' -ex run -ex 'thread apply all bt' --args "$RIDER" "\$@" >"$WORK/rider.log" 2>&1
+fi
+exec "$RIDER" "\$@" >"$WORK/rider.log" 2>&1
+RIDER
 chmod +x "$WORK/bin/rider"
 msg spawn "$WORK/bin/rider" "$L" >/dev/null
 wait_until windows '^cabrider 1 .* borderless'
