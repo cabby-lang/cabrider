@@ -24,7 +24,8 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
   let go: copied); onto the trash, to the trash. Files dropped on it from
   another program are copied in. Dragged out past the window's edge,
   they're handed to the desktop, for another program to take: Firefox, a
-  chat, Cabemu, or another CabRider (which copies them in). Wayland only,
+  chat, Cabemu, or another CabRider, which moves them as a drag inside one
+  window does (**Ctrl** held: copies them). Wayland only,
   with Cabby 1.91.0; Cabpatch needs its drag and drop too.
 - **Icons from the theme**, if you'd like them: the icon theme GTK is set
   to (Papirus, say) for files by their kind, folders and places, and

@@ -1226,6 +1226,49 @@ object rider : gui.window {
 		DropIndex = Index
 	}
 
+	// ---- drags between CabRider windows
+	// A drop from another program only ever arrives as a copy, so a drag
+	// leaving this window leaves a note of what it holds (and whether Ctrl
+	// was held) where another CabRider can find it: one taking those same
+	// files moves them, as a drag inside one window does.
+
+	str drag_note {
+		str Runtime = shell.has("XDG_RUNTIME_DIR") ? shell.get("XDG_RUNTIME_DIR") : "/tmp"
+		return Runtime + "/cabrider-drag"
+	}
+
+	void leave_note const list str &Paths, bool Copy {
+		str Text = ((long)time.now).text + "\n" + (Copy ? "copy" : "move") + "\n"
+		for P in Paths {
+			Text += P + "\n"
+		}
+		files.write drag_note, Text
+	}
+
+	// dropped paths from another CabRider's drag: copied (true) or moved
+	// (false); anything else (another program, an old note) is copied
+	bool copy_dropped const list str &Paths {
+		str Note = drag_note
+		if !files.exists(Note) {
+			return true
+		}
+		list str Lines = files.lines Note
+		files.delete Note
+		if Lines.length < 3 || Lines.length - 2 != Paths.length {
+			return true
+		}
+		long Then = Lines[0].to_long
+		if (long)time.now - Then > 120000000000 {
+			return true
+		}
+		for I in Paths.length {
+			if Lines[I + 2] != Paths[I] {
+				return true
+			}
+		}
+		return Lines[1] == "copy" || gui.ctrl_held
+	}
+
 	// Paths moved (or copied) into a folder: the trash's is the trash.
 	// What went wrong, said in Note.
 	void put_into const list str &Paths, const str &Folder, bool Copy {
@@ -1313,7 +1356,7 @@ object rider : gui.window {
 		if Folder.length == 0 {
 			Note = "Drop them on a folder"
 		} else {
-			put_into Paths, Folder, true
+			put_into Paths, Folder, copy_dropped(Paths)
 		}
 		C.redraw
 	}
@@ -2563,10 +2606,12 @@ object rider : gui.window {
 		}
 		if Dragging {
 			// (out past the window's edge: handed to the desktop, for
-			// another program to take; dropped back on CabRider, they're
-			// copied in, as from any program)
+			// another program to take; dropped on another CabRider,
+			// they're moved, Ctrl held: copied, as inside one window)
 			bool Out = C.mouse_x < 0 || C.mouse_y < 0 || C.mouse_x >= C.width || C.mouse_y >= C.height
 			if Out && C.drag_out(DragPaths) {
+				list str Leaving = DragPaths.copy
+				leave_note Leaving, gui.ctrl_held
 				Dragging = false
 				Pressed = -1
 				DropKind = 0
