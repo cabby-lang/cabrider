@@ -1,0 +1,234 @@
+// apps.cby -- the programs that open a kind of file, for "Open with": the
+// installed ones' .desktop files (the user's first, then the system's), by
+// the MIME types they say they open; the one chosen to open that kind
+// (mimeapps.list's [Default Applications]) first, then those added for it,
+// then the rest, by name. And a program started on files, its Exec's %f,
+// %F, %u and %U filled in.
+
+use files
+use directories
+use shell
+use processes
+
+// a program, by its .desktop file
+struct app {
+	str Id          // its .desktop file's name: "cabview.desktop"
+	str Name
+	str Exec
+	str Icon
+	list str Types  // the MIME types it opens ("image/*" for all pictures)
+}
+
+// the folders .desktop files are in, the user's first
+list str apps.folders {
+	list str Folders
+	str Data = shell.has("XDG_DATA_HOME") ? shell.get("XDG_DATA_HOME") : directories.home + "/.local/share"
+	Folders.add Data + "/applications"
+	str Dirs = shell.has("XDG_DATA_DIRS") ? shell.get("XDG_DATA_DIRS") : "/usr/local/share:/usr/share"
+	for Dir in Dirs.split ":" {
+		if Dir.length > 0 && !Folders.contains(Dir + "/applications") {
+			Folders.add Dir + "/applications"
+		}
+	}
+	list str Usual = {"/usr/local/share/applications", "/usr/share/applications"}
+	for Dir in Usual {
+		if !Folders.contains(Dir) {
+			Folders.add Dir.copy
+		}
+	}
+	return Folders
+}
+
+// every program there is, once each (a user's .desktop file before the
+// system's of the same name); hidden ones and those with no Exec left out
+list app apps.all {
+	list app Out
+	list str Seen
+	for Folder in apps.folders {
+		if !directories.exists(Folder) {
+			continue
+		}
+		for File in directories.list Folder {
+			if !File.ends_with(".desktop") || Seen.contains(File) {
+				continue
+			}
+			Seen.add File.copy
+			app A
+			A.Id = File.copy
+			bool In = false
+			bool Hidden = false
+			bool IsApp = true
+			for Line in files.lines Folder + "/" + File {
+				if Line.starts_with "[" {
+					In = Line == "[Desktop Entry]"
+				} else if In {
+					if Line.starts_with("Name=") && A.Name.length == 0 {
+						A.Name = Line[5 to].trim
+					} else if Line.starts_with("Exec=") && A.Exec.length == 0 {
+						A.Exec = Line[5 to].trim
+					} else if Line.starts_with("Icon=") && A.Icon.length == 0 {
+						A.Icon = Line[5 to].trim
+					} else if Line.starts_with "MimeType=" {
+						for T in Line[9 to].split ";" {
+							if T.trim.length > 0 {
+								A.Types.add T.trim
+							}
+						}
+					} else if Line == "Hidden=true" || Line == "NoDisplay=true" {
+						Hidden = true
+					} else if Line.starts_with("Type=") && Line != "Type=Application" {
+						IsApp = false
+					}
+				}
+			}
+			if !Hidden && IsApp && A.Name.length > 0 && A.Exec.length > 0 {
+				Out.add A
+			}
+		}
+	}
+	return Out
+}
+
+// whether a program opens Type ("image/png": its own, or "image/*")
+bool apps.opens const app &A, const str &Type {
+	str Whole = Type.split("/")[0] + "/*"
+	for T in A.Types {
+		if T == Type || T == Whole {
+			return true
+		}
+	}
+	return false
+}
+
+// mimeapps.list's programs for Type, in a part of it ("Default
+// Applications", "Added Associations"), the user's file first
+list str apps.listed const str &Type, const str &Part {
+	list str Out
+	list str Lists
+	str Config = shell.has("XDG_CONFIG_HOME") ? shell.get("XDG_CONFIG_HOME") : directories.home + "/.config"
+	Lists.add Config + "/mimeapps.list"
+	str Data = shell.has("XDG_DATA_HOME") ? shell.get("XDG_DATA_HOME") : directories.home + "/.local/share"
+	Lists.add Data + "/applications/mimeapps.list"
+	Lists.add "/etc/xdg/mimeapps.list"
+	Lists.add "/usr/local/share/applications/mimeapps.list"
+	Lists.add "/usr/share/applications/mimeapps.list"
+	for List in Lists {
+		if !files.exists(List) {
+			continue
+		}
+		bool In = false
+		for Line in files.lines List {
+			str T = Line.trim
+			if T.starts_with "[" {
+				In = T == "[" + Part + "]"
+			} else if In && T.starts_with(Type + "=") {
+				for Id in T[Type.length + 1 to].split ";" {
+					if Id.trim.length > 0 && !Out.contains(Id.trim) {
+						Out.add Id.trim
+					}
+				}
+			}
+		}
+	}
+	return Out
+}
+
+// the programs that open Type, the one chosen for it first: then those
+// added for it, then the others that say they open it, by name
+list app apps.for_type const list app &All, const str &Type {
+	list app Out
+	list str Ids
+	list str Wanted = apps.listed Type, "Default Applications"
+	for Id in apps.listed Type, "Added Associations" {
+		if !Wanted.contains(Id) {
+			Wanted.add Id.copy
+		}
+	}
+	for Id in Wanted {
+		for A in All {
+			if A.Id == Id && !Ids.contains(Id) {
+				Out.add A.copy
+				Ids.add Id.copy
+			}
+		}
+	}
+	list app Rest
+	for A in All {
+		if !Ids.contains(A.Id) && apps.opens(A, Type) {
+			Rest.add A.copy
+		}
+	}
+	Rest.sort_with apps.name_before
+	for A in Rest {
+		Out.add A.copy
+	}
+	return Out
+}
+
+bool apps.name_before const app &A, const app &B {
+	return A.Name.lower < B.Name.lower
+}
+
+// a path in single quotes, as a shell reads it
+str apps.quoted const str &Path {
+	return "'" + Path.replace("'", "'\\''") + "'"
+}
+
+// what a program's Exec runs on Paths: %f or %u, the first (and the program
+// started again for each of the others, as the spec says); %F or %U, all;
+// the other codes (%i, %c, %k) left out. No code: the paths on the end.
+list str apps.commands const app &A, const list str &Paths {
+	list str Out
+	bool Many = A.Exec.contains("%F") || A.Exec.contains("%U")
+	bool One = A.Exec.contains("%f") || A.Exec.contains("%u")
+	list str All
+	for P in Paths {
+		All.add apps.quoted(P)
+	}
+	if !Many && One {
+		for P in Paths {
+			Out.add apps.fill(A.Exec, apps.quoted(P), "")
+		}
+		return Out
+	}
+	str Joined = All.join " "
+	if Many {
+		Out.add apps.fill(A.Exec, "", Joined)
+	} else {
+		Out.add apps.fill(A.Exec, "", "") + (Joined.length > 0 ? " " + Joined : "")
+	}
+	return Out
+}
+
+// an Exec with its field codes filled in (%% is a %)
+str apps.fill const str &Exec, const str &One, const str &Many {
+	str Out = ""
+	long i = 0
+	while i < Exec.length {
+		char Ch = Exec[i]
+		if Ch == '%' && i + 1 < Exec.length {
+			char Code = Exec[i + 1]
+			if Code == 'f' || Code == 'u' {
+				Out += One
+			} else if Code == 'F' || Code == 'U' {
+				Out += Many
+			} else if Code == '%' {
+				Out += "%"
+			}
+			i += 2
+			continue
+		}
+		Out += Ch
+		i++
+	}
+	return Out.trim
+}
+
+// a program started on files, on its own (not waited for)
+void apps.start const app &A, const list str &Paths {
+	for Command in apps.commands A, Paths {
+		process P
+		P.detach
+		P.start Command + " >/dev/null 2>&1"
+	}
+}
