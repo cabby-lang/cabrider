@@ -10,9 +10,11 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
   held to paste (floating at the foot of the files when the window's too
   narrow for the preview). It runs tiled, borderless, as Cabpatch places
   it.
-- **A right click's menu** on a thing: Open, the programs that open it
-  (the one you've chosen for that kind first; **Another program…** for
-  all of them), Cut, Copy, Paste into a folder, Rename, Copy the path,
+- **A right click's menu** on a thing: **Open with** the program that
+  opens its kind (the one you chose last for that kind, else the
+  desktop's; Enter and a double click use it too), and **Another
+  program…**: those whose .desktop files say they open it, with **Not
+  listed?** for every program. The one you choose is kept for that kind, Cut, Copy, Paste into a folder, Rename, Copy the path,
   Move to the trash. On the folder itself: Paste, New folder, Select all,
   Show hidden files, and Icons from the theme. The **menu key** (or
   **Shift+F10**) opens it from the keyboard; the arrows, **Enter** and
@@ -41,6 +43,7 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
 | | |
 |---|---|
 | Click | picks a thing; **Ctrl**+click adds to what's picked, **Shift**+click picks a run |
+| Drag on empty space | a box: picks what it touches (**Ctrl** held: added to what's picked) |
 | Double-click, **Enter** | opens it: a folder is gone into, a file opened with its program |
 | Typing | searches below here; **Backspace** takes a letter off, **Escape** goes back to the folder |
 | **Backspace** | up a folder |
