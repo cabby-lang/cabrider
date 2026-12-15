@@ -1872,16 +1872,29 @@ object rider : gui.window {
 		draw_scroll_bar X0 + W - 6.0, Y0 + (double)PAD, H - 2.0 * (double)PAD
 	}
 
+	// a thing's tile: its icon and name, in a box just round them (not the
+	// whole of its room), so there's room between tiles to press, and
+	// drag a box out from, or between, and a drop lands where it looks
 	void draw_tile int I, double X, double Y, double W {
+		C.set_font "Sans 12"
+		str Name = look.fitted C, Shown[I].Name, W - 16.0
+		double Bw = C.text_width(Name) + 24.0
+		Bw = Bw < 84.0 ? 84.0 : (Bw > W - 8.0 ? W - 8.0 : Bw)
+		if Renaming == I {
+			Bw = W - 8.0
+		}
+		double Bx = X + (W - Bw) / 2.0
+		double By = Y + 4.0
+		double Bh = (double)TILE_HEIGHT - 8.0
 		bool On = Picked[I]
 		if On || lit(ITEM, I) {
 			C.set_color BORDER
-			C.fill_round_rectangle X, Y, W, (double)TILE_HEIGHT, 10.0
+			C.fill_round_rectangle Bx, By, Bw, Bh, 10.0
 		}
 		if On {
 			C.set_color ACCENT
 			C.set_line_width 1.0
-			C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, (double)TILE_HEIGHT - 1.0, 10.0
+			C.round_rectangle Bx + 0.5, By + 0.5, Bw - 1.0, Bh - 1.0, 10.0
 		}
 		bool Folder = Shown[I].Folder
 		str File = theme_icon I
@@ -1898,18 +1911,17 @@ object rider : gui.window {
 		if lit_drop ITEM, I {
 			C.set_color ACCENT
 			C.set_line_width 2.0
-			C.round_rectangle X + 1.0, Y + 1.0, W - 2.0, (double)TILE_HEIGHT - 2.0, 10.0
+			C.round_rectangle Bx + 1.0, By + 1.0, Bw - 2.0, Bh - 2.0, 10.0
 			C.set_line_width 1.0
 		}
 		if Renaming == I {
-			draw_rename X + 6.0, Y + 64.0, W - 12.0
+			draw_rename Bx + 4.0, Y + 64.0, Bw - 8.0
 		} else {
 			C.set_font "Sans 12"
 			C.set_color TEXT
-			str Name = look.fitted C, Shown[I].Name, W - 12.0
 			look.write_centered C, X + W / 2.0, Y + 68.0, Name
 		}
-		add_zone X, Y, W, (double)TILE_HEIGHT, ITEM, I, """"
+		add_zone Bx, By, Bw, Bh, ITEM, I, ""
 	}
 
 	// what a search found: a row each, its matched letters lit
@@ -2386,7 +2398,7 @@ object rider : gui.window {
 			}
 			bool On = i == MenuLit && MenuCan[i]
 			if On {
-				C.set_color BORDER
+				C.set_color TRACK
 				C.fill_round_rectangle X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW, CONTROL_RADIUS
 			}
 			double Tx = X + 14.0
@@ -2516,6 +2528,15 @@ object rider : gui.window {
 	}
 
 	void moved {
+		// the menu: the line under the mouse lit, as the keys light it
+		if MenuOpen {
+			int Over = zone_at((double)C.mouse_x, (double)C.mouse_y)
+			if Over >= 0 && Zones[Over].Kind == MENU_ITEM && Zones[Over].Index != MenuLit {
+				MenuLit = Zones[Over].Index
+				C.redraw
+			}
+			return
+		}
 		// dragging: begun once it's moved a little from where it was pressed
 		if Pressed >= 0 && gui.mouse_held && !Dragging && !MenuOpen && Renaming < 0 {
 			int Dx = C.mouse_x - PressX
