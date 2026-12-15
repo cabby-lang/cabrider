@@ -329,6 +329,7 @@ object rider : gui.window {
 		C.on_release let_go
 		C.on_drop dropped_in
 		C.on_drag_over arriving
+		C.on_dragged_out dragged_away
 		on_key typed
 		on_focus focused
 		every time.milliseconds(40), tick
@@ -1270,6 +1271,17 @@ object rider : gui.window {
 				put_into Paths, Folder, gui.ctrl_held
 			}
 		}
+		C.redraw
+	}
+
+	// a drag out to another program over: what's here shown again (a file
+	// browser it was dropped in may have moved them)
+	void dragged_away {
+		str As = C.dragged_as
+		if As == "move" {
+			Note = "Moved"
+		}
+		after_change
 		C.redraw
 	}
 
@@ -2529,6 +2541,18 @@ object rider : gui.window {
 			}
 		}
 		if Dragging {
+			// (out past the window's edge: handed to the desktop, for
+			// another program to take; dropped back on CabRider, they're
+			// copied in, as from any program)
+			bool Out = C.mouse_x < 0 || C.mouse_y < 0 || C.mouse_x >= C.width || C.mouse_y >= C.height
+			if Out && C.drag_out(DragPaths) {
+				Dragging = false
+				Pressed = -1
+				DropKind = 0
+				DropIndex = -1
+				C.redraw
+				return
+			}
 			aim_at (double)C.mouse_x, (double)C.mouse_y
 			C.redraw
 			return

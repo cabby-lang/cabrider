@@ -22,8 +22,10 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
 - **Drag and drop**: things dragged onto a folder, a place on the left
   or a folder in the path bar are moved there (**Ctrl** held when they're
   let go: copied); onto the trash, to the trash. Files dropped on it from
-  another program are copied in. (Dragging out to another program isn't
-  there yet: SDL, which Cabby's windows run on, can't start a drag.)
+  another program are copied in. Dragged out past the window's edge,
+  they're handed to the desktop, for another program to take: Firefox, a
+  chat, Cabemu, or another CabRider (which copies them in). Wayland only,
+  with Cabby 1.91.0; Cabpatch needs its drag and drop too.
 - **Icons from the theme**, if you'd like them: the icon theme GTK is set
   to (Papirus, say) for files by their kind, folders and places, and
   programs in the menu. Chosen in the folder's menu, and kept.
@@ -80,7 +82,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.90.0 or newer. For Cabpatch to tile it with no border,
+It needs Cabby 1.91.0 or newer. For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby
