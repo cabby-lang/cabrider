@@ -4,9 +4,27 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
 [Cabby](https://github.com/cabby-lang/cabby), in the same look as
 [cabbar](https://github.com/cabby-lang/cabbar).
 
-- **Cards, not a window frame.** The path bar, the places, the files, the
-  preview and what's selected are each a card, with the desktop showing
-  between them. It runs tiled, borderless, as Cabpatch places it.
+- **Cards, not a window frame.** The path bar, the places, the files and
+  the preview are each a card, with the desktop showing between them; at
+  the foot of the preview, a small card says what's selected, and what's
+  held to paste (floating at the foot of the files when the window's too
+  narrow for the preview). It runs tiled, borderless, as Cabpatch places
+  it.
+- **A right click's menu** on a thing: Open, the programs that open it
+  (the one you've chosen for that kind first; **Another program…** for
+  all of them), Cut, Copy, Paste into a folder, Rename, Copy the path,
+  Move to the trash. On the folder itself: Paste, New folder, Select all,
+  Show hidden files, and Icons from the theme. The **menu key** (or
+  **Shift+F10**) opens it from the keyboard; the arrows, **Enter** and
+  **Escape** work it.
+- **Drag and drop**: things dragged onto a folder, a place on the left
+  or a folder in the path bar are moved there (**Ctrl** held when they're
+  let go: copied); onto the trash, to the trash. Files dropped on it from
+  another program are copied in. (Dragging out to another program isn't
+  there yet: SDL, which Cabby's windows run on, can't start a drag.)
+- **Icons from the theme**, if you'd like them: the icon theme GTK is set
+  to (Papirus, say) for files by their kind, folders and places, and
+  programs in the menu. Chosen in the folder's menu, and kept.
 - **Back and forward, and a path bar** of the folders you're in, each one
   a click away.
 - **Folders first, then files, alphabetical**, as a person reads them:
@@ -33,9 +51,12 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
 | **Ctrl+A** | picks everything |
 | **Ctrl+H** | shows hidden files, or hides them |
 | **Space** | plays or pauses a sound picked (WAV, MP3, FLAC, Ogg) |
+| **F2** | changes the name of what's picked, in place: **Enter** keeps it, **Escape** doesn't |
+| **Ctrl+Shift+N** | a new folder, its name given at once |
+| The **menu key**, **Shift+F10** | the right click's menu |
 
-The buttons below the files do the same: **Open**, **Copy**, **Move** and
-**Delete**; with a search, **Show where** goes to the folder a thing is in.
+With a search, the menu's **Show where it is** goes to the folder a thing
+is in.
 
 The trash is the one other file managers use (`~/.local/share/Trash`),
 so what CabRider deletes can be put back from them, and theirs from it.
@@ -56,7 +77,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.83.0 or newer. For Cabpatch to tile it with no border,
+It needs Cabby 1.90.0 or newer. For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby

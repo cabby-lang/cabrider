@@ -66,6 +66,50 @@ ok "typing searched below here, and what it found went to the trash"
 run "key alt+up; key alt+left; key left; key enter; wait 50; key backspace; key escape; key ctrl+h; key ctrl+a; wait 50; $(shot keys)"
 ok "the keys: up, back, Enter, Backspace, Escape, Ctrl+H, Ctrl+A"
 
+# ---- the right click's menu, F2, dragging and dropping, the theme's icons:
+# in a folder of their own (Inbox, then a.txt and b.txt: tiles' middles at
+# 155, 318 and 481 across, 126 down; after the rename, b.txt before new.txt)
+D=$HOME/Desk
+mkdir -p "$D/Inbox"
+echo a >"$D/a.txt"
+echo b >"$D/b.txt"
+run_in() { CABBY_GUI_SCRIPT="wait 100; $2 close" "$RIDER" "$1" >"$WORK/log" 2>&1 || fail "the window: $2"; }
+
+run_in "$D" "press 1 318 126; key f2; key ctrl+a; key n; key e; key w; key .; key t; key x; key t; $(shot renaming) key enter; wait 50"
+[ -f "$D/new.txt" ] && [ ! -f "$D/a.txt" ] || fail "F2: a.txt renamed new.txt ($(ls "$D"))"
+ok "F2: a name changed, typed in place"
+
+run_in "$D" "right 1 318 126; wait 50; $(shot menu) key end; key enter; wait 50"
+[ -f "$TRASH/b.txt" ] && [ ! -f "$D/b.txt" ] || fail "the menu, End, Enter: b.txt to the trash ($(ls "$D"))"
+ok "a right click's menu, by the keys: its last line, Move to the trash"
+
+run_in "$D" "right 1 500 500; key down; key enter; key ctrl+a; key S; key o; key n; key g; key s; key enter; wait 50"
+[ -d "$D/Songs" ] || fail "the folder's menu: New folder, named Songs ($(ls "$D"))"
+ok "the folder's menu: a new folder, named as it's made"
+
+# (Inbox, Songs, new.txt: new.txt dragged onto Inbox)
+run_in "$D" "press 1 481 126; drag 1 400 140; drag 1 160 130; release 1 160 130; wait 50"
+[ -f "$D/Inbox/new.txt" ] && [ ! -f "$D/new.txt" ] || fail "new.txt dragged onto Inbox: moved there ($(ls "$D" "$D/Inbox"))"
+ok "a file dragged onto a folder: moved into it"
+
+echo outside >"$WORK/outside.txt"
+run_in "$D" "drop 1 318 126 $WORK/outside.txt; wait 50"
+[ -f "$D/Songs/outside.txt" ] && [ -f "$WORK/outside.txt" ] || fail "a file from another program dropped on Songs: copied there"
+ok "a file from another program, dropped on a folder: copied into it"
+
+# a theme (as Papirus is), chosen in GTK's settings: the folder's menu, its
+# last line, Icons from the theme, kept
+THEME=$HOME/.local/share/icons/Fake/48x48
+mkdir -p "$THEME/mimetypes" "$THEME/places"
+printf '[Icon Theme]\nName=Fake\nDirectories=48x48/mimetypes,48x48/places\n' >"$HOME/.local/share/icons/Fake/index.theme"
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="#f38ba8"/></svg>' >"$THEME/mimetypes/text-plain.svg"
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="#a6e3a1"/></svg>' >"$THEME/places/folder.svg"
+mkdir -p "$HOME/.config/gtk-3.0"
+printf '[Settings]\ngtk-icon-theme-name=Fake\n' >"$HOME/.config/gtk-3.0/settings.ini"
+run_in "$D" "right 1 500 500; key end; key enter; wait 50; $(shot themed)"
+grep -q '^icons theme$' "$HOME/.config/cabrider/settings" || fail "Icons from the theme: kept in its settings"
+ok "Icons from the theme: chosen in the folder's menu, and kept"
+
 # ---- 3. with Cabpatch
 if ! command -v cabpatch >/dev/null; then
 	echo "(no cabpatch: not run in it)"

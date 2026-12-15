@@ -5,15 +5,21 @@
 //
 // It's cards on a see-through window, as the mockup has it: the path bar
 // along the top, the places down the left, the folder's things in the
-// middle, a preview on the right, and what's selected below. The desktop
-// shows between them, and Cabpatch tiles it with no border of its own
+// middle, a preview on the right, and at its foot a small card saying
+// what's selected and what's held to paste. The desktop shows between
+// them, and Cabpatch tiles it with no border of its own
 // (cabpatch.rule "cabrider", "borderless").
 //
 // Typing searches everything below where you are; Escape goes back to the
 // folder. Double-click or Enter opens; Backspace goes up a folder; Alt+Left
 // and Alt+Right go back and forward. Delete moves to the trash; Ctrl+C or
 // Ctrl+X, then Ctrl+V, copies or moves; Ctrl+A selects everything; Ctrl+H
-// shows hidden files. There is no close button, and nothing to set up.
+// shows hidden files; F2 renames in place; Ctrl+Shift+N makes a folder.
+// A right click (or the menu key) has a menu: Open with the programs that
+// open it, Cut, Copy, Rename, the trash; on the folder, New folder and the
+// settings there are (hidden files, the theme's icons). Things dragged
+// onto a folder, a place or a folder in the path bar go there; files
+// dropped from another program are copied in. There is no close button.
 
 use gui
 use files
@@ -29,12 +35,18 @@ use local listing
 use local search
 use local trash
 use local drives
+use local apps
+use local icons
+use mime
 
 const int TOP = 52           // the path bar's height
 const int GAP = 8            // between cards: where the desktop shows
 const int SIDE = 56          // the places' width
 const int PREVIEW = 232      // the preview's width
-const int SELECTION = 52     // what's selected, below the files
+const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
+const int MENU_ROW = 30      // a line of the right click's menu
+const int MENU_WIDTH = 260
+const int MOST_APPS = 5      // programs listed in the menu to open a file with
 const int TILE_HEIGHT = 104
 const int TILE_WIDTH = 140   // the narrowest a tile gets
 const int ROW = 58           // a thing found by a search: 56, and 2 between
@@ -55,6 +67,7 @@ const int ADDRESS = 10
 const int PLAY = 11
 const int POPUP = 12
 const int FILES = 13
+const int MENU_ITEM = 14
 
 // a part of the window that does something: where it is, and what it is
 struct zone {
@@ -170,6 +183,68 @@ str without_last const str &Text {
 	return Text[0 to End - 1]
 }
 
+// ---- CabRider's settings: ~/.config/cabrider/settings, a line each ("icons theme")
+
+str settings_file {
+	str Config = shell.has("XDG_CONFIG_HOME") ? shell.get("XDG_CONFIG_HOME") : directories.home + "/.config"
+	return Config + "/cabrider/settings"
+}
+
+// a setting's value ("": not set)
+str setting const str &Name {
+	str File = settings_file
+	if files.exists File {
+		for Line in files.lines File {
+			if Line.starts_with Name + " " {
+				return Line[Name.length + 1 to].trim
+			}
+		}
+	}
+	return ""
+}
+
+// a setting kept (the others as they were)
+void keep_setting const str &Name, const str &Value {
+	str File = settings_file
+	list str Lines
+	if files.exists File {
+		for Line in files.lines File {
+			if !Line.starts_with(Name + " ") && Line.trim.length > 0 {
+				Lines.add Line.copy
+			}
+		}
+	}
+	Lines.add Name + " " + Value
+	str Folder = listing.parent File
+	if !directories.exists(Folder) {
+		directories.make Folder else {
+			return
+		}
+	}
+	files.write File, Lines.join("\n") + "\n" else {
+	}
+}
+
+// the theme's name for a place's icon (CabRider's own name for it)
+str theme_place_icon const str &Own {
+	if Own == "home" {
+		return "user-home"
+	} else if Own == "doc" {
+		return "folder-documents"
+	} else if Own == "audio" {
+		return "folder-music"
+	} else if Own == "image" {
+		return "folder-pictures"
+	} else if Own == "video" {
+		return "folder-videos"
+	} else if Own == "downloads" {
+		return "folder-download"
+	} else if Own == "trash" {
+		return "user-trash"
+	}
+	return ""
+}
+
 object rider : gui.window {
 	gui.canvas C
 	str Here
@@ -200,6 +275,36 @@ object rider : gui.window {
 	str Connecting           // the address gio is connecting to
 	sound.track Track
 	str TrackPath            // the file Track plays ("": none)
+	// the theme's icons (the menu's "Icons from the theme")
+	bool ThemeIcons
+	icon_finder Icons
+	// the right click's menu: its lines, where it is, the one lit
+	bool MenuOpen
+	double MenuX
+	double MenuY
+	list str MenuWords       // a line's words ("" for a line between parts)
+	list str MenuActions     // what it does ("": a heading)
+	list str MenuKeys        // the key that does the same, shown faint on its right
+	list bool MenuChecks     // shown ticked (a setting that's on)
+	list bool MenuCan        // can be chosen now
+	int MenuLit = -1         // the line the keys (or the mouse) are on
+	int MenuTop              // lines scrolled past (a long list of programs)
+	list app MenuApps        // the programs its "app N" lines start
+	list app AllApps         // every program, read once, when first needed
+	bool AppsRead
+	// a name being changed (F2): which, what it is now, where the cursor is
+	int Renaming = -1
+	str RenameText
+	long RenameAt
+	// dragging: pressed on a thing, moved, let go on a folder
+	int Pressed = -1
+	int PressX
+	int PressY
+	bool Dragging
+	list str DragPaths
+	int DropKind             // where they'd go, lit (a folder's tile, a place, a folder in the path bar)
+	int DropIndex
+	bool Arriving            // files from another program being dragged over
 
 	void build {
 		set_title "CabRider"
@@ -210,12 +315,17 @@ object rider : gui.window {
 		C.on_click clicked
 		C.on_mouse_move moved
 		C.on_wheel wheeled
+		C.on_right_click right_clicked
+		C.on_release let_go
+		C.on_drop dropped_in
+		C.on_drag_over arriving
 		on_key typed
 		on_focus focused
 		every time.milliseconds(40), tick
 		Gio.on_line gio_said
 		Gio.on_end gio_done
 		Places = places
+		ThemeIcons = setting("icons") == "theme"
 		str Start = directories.home
 		if shell.has "CABRIDER_START" {
 			Start = shell.get "CABRIDER_START"
@@ -547,7 +657,571 @@ object rider : gui.window {
 			restore_picked
 		} else if Action == "for good" {
 			delete_for_good
+		} else if Action == "trash" {
+			delete_picked
+		} else if Action == "paste into" {
+			list str Paths = picked_paths
+			if Paths.length == 1 && Held.length > 0 {
+				list str Things = Held.copy
+				bool Move = Moving
+				Held.clear
+				put_into Things, Paths[0], !Move
+			}
+		} else if Action == "rename" {
+			start_rename
+		} else if Action == "copy path" {
+			gui.set_clipboard picked_paths.join("\n")
+			Note = picked_count == 1 ? "Its path is copied" : "Their paths are copied"
+		} else if Action == "new folder" {
+			new_folder
+		} else if Action == "all" {
+			pick_all
+		} else if Action == "hidden" {
+			Hidden = !Hidden
+			if !searching {
+				reload
+			}
+		} else if Action == "icons" {
+			ThemeIcons = !ThemeIcons
+			keep_setting "icons", ThemeIcons ? "theme" : "own"
 		}
+	}
+
+	// ---- the right click's menu
+
+	// a line of it
+	void menu_add const str &Words, const str &Action, const str &Key, bool Can, bool Checked {
+		MenuWords.add Words.copy
+		MenuActions.add Action.copy
+		MenuKeys.add Key.copy
+		MenuCan.add Can
+		MenuChecks.add Checked
+	}
+
+	void menu_line {
+		menu_add "", "", "", false, false
+	}
+
+	void menu_clear {
+		MenuWords.clear
+		MenuActions.clear
+		MenuKeys.clear
+		MenuCan.clear
+		MenuChecks.clear
+		MenuApps.clear
+		MenuTop = 0
+		MenuLit = -1
+	}
+
+	// every program, read the first time it's needed
+	void read_apps {
+		if !AppsRead {
+			AppsRead = true
+			AllApps = apps.all
+		}
+	}
+
+	// a thing's MIME type: by its name, else by what's in it
+	str type_of const str &Path {
+		str T = mime.of_name listing.name_of(Path)
+		if T.length == 0 {
+			T = mime.of_file Path
+		}
+		return T
+	}
+
+	// the menu for what's picked (the thing right-clicked picked first,
+	// unless it's picked already), or for the folder (I: -1)
+	void menu_for int I {
+		menu_clear
+		if I >= 0 {
+			if !Picked[I] {
+				pick_only I
+			}
+			Cursor = I
+		} else {
+			pick_none
+		}
+		int N = picked_count
+		bool InTrash = trash.holds(Here) && !searching
+		if N == 0 {
+			// the folder itself
+			menu_add "Paste", "paste", "Ctrl+V", Held.length > 0 && !searching && !InTrash, false
+			menu_add "New folder", "new folder", "Ctrl+Shift+N", !searching && !InTrash, false
+			menu_add "Select all", "all", "Ctrl+A", Shown.length > 0, false
+			menu_line
+			menu_add "Show hidden files", "hidden", "Ctrl+H", true, Hidden
+			bool Has = Icons.has_theme
+			menu_add Has ? "Icons from the theme" : "Icons from the theme (none set)", "icons", "", Has, ThemeIcons
+			return
+		}
+		list str Paths = picked_paths
+		bool OneFile = N == 1 && !directories.exists(Paths[0])
+		bool OneFolder = N == 1 && directories.exists(Paths[0])
+		menu_add "Open", "open", "Enter", true, false
+		if searching {
+			menu_add "Show where it is", "where", "", true, false
+		}
+		// the programs that open it: the chosen one first
+		if !InTrash && !OneFolder {
+			read_apps
+			str Type = type_of Paths[0]
+			list app For = apps.for_type AllApps, Type
+			if For.length > 0 {
+				menu_line
+				menu_add "Open with", "", "", false, false
+				for k in For.length {
+					if (int)k >= MOST_APPS {
+						break
+					}
+					MenuApps.add For[k].copy
+					menu_add For[k].Name, "app " + ((int)MenuApps.length - 1).text, "", true, false
+				}
+			}
+			menu_add "Another program…", "other apps", "", true, false
+		}
+		menu_line
+		if InTrash {
+			menu_add "Put back", "restore", "", true, false
+			menu_add Sure ? "Really delete for good?" : "Delete for good", "for good", "Delete", true, false
+			return
+		}
+		menu_add "Cut", "move", "Ctrl+X", true, false
+		menu_add "Copy", "copy", "Ctrl+C", true, false
+		if OneFolder && Held.length > 0 {
+			menu_add "Paste into " + listing.name_of(Paths[0]), "paste into", "", true, false
+		}
+		menu_add "Rename", "rename", "F2", N == 1, false
+		menu_add "Copy the path", "copy path", "", true, false
+		menu_line
+		menu_add "Move to the trash", "trash", "Delete", true, false
+	}
+
+	// every program, to choose one to open it with
+	void menu_all_apps {
+		read_apps
+		double X = MenuX
+		double Y = MenuY
+		menu_clear
+		menu_add "Open with", "", "", false, false
+		list app All = AllApps.copy
+		All.sort_with apps.name_before
+		for A in All {
+			MenuApps.add A.copy
+			menu_add A.Name, "app " + ((int)MenuApps.length - 1).text, "", true, false
+		}
+		MenuX = X
+		MenuY = Y
+		place_menu MenuX, MenuY
+		menu_step 1
+	}
+
+	// a line's height: a line between parts is thin
+	int menu_row_height int I {
+		if MenuWords[I].length == 0 {
+			return 13
+		} else if MenuActions[I].length == 0 {
+			return 26
+		}
+		return MENU_ROW
+	}
+
+	// how many of its lines show, from MenuTop (the rest scroll)
+	int menu_rows_shown {
+		int Room = C.height - 24
+		int Used = 0
+		int N = 0
+		int i = MenuTop
+		while i < (int)MenuWords.length && Used + menu_row_height(i) <= Room {
+			Used += menu_row_height i
+			N++
+			i++
+		}
+		return N < 1 ? 1 : N
+	}
+
+	// how tall it is, as it shows
+	double menu_height {
+		int Used = 0
+		for k in menu_rows_shown {
+			int i = MenuTop + (int)k
+			if i < (int)MenuWords.length {
+				Used += menu_row_height i
+			}
+		}
+		return 12.0 + (double)Used
+	}
+
+	// opened at X, Y (kept on the window)
+	void place_menu double X, double Y {
+		double H = menu_height
+		MenuX = X + (double)MENU_WIDTH > (double)C.width - 4.0 ? (double)C.width - 4.0 - (double)MENU_WIDTH : X
+		MenuY = Y + H > (double)C.height - 4.0 ? (double)C.height - 4.0 - H : Y
+		MenuX = MenuX < 4.0 ? 4.0 : MenuX
+		MenuY = MenuY < 4.0 ? 4.0 : MenuY
+		MenuOpen = true
+	}
+
+	// the menu for what's at a point of the window (a thing, or the folder)
+	void open_menu_at double X, double Y {
+		Renaming = -1
+		DrivesOpen = false
+		int Z = zone_at X, Y
+		int I = -1
+		if Z >= 0 && Zones[Z].Kind == ITEM {
+			I = Zones[Z].Index
+		}
+		menu_for I
+		place_menu X, Y
+	}
+
+	// the menu from the keys (the menu key, Shift+F10): by what the cursor's on
+	void open_menu_by_keys {
+		Renaming = -1
+		int I = picked_count > 0 && Cursor < (int)Shown.length && Picked[Cursor] ? Cursor : -1
+		double X = (double)(SIDE + GAP) + 40.0
+		double Y = (double)(TOP + GAP) + 40.0
+		for Z in Zones {
+			if Z.Kind == ITEM && Z.Index == I {
+				X = Z.X + Z.Width / 2.0
+				Y = Z.Y + Z.Height / 2.0
+			}
+		}
+		menu_for I
+		place_menu X, Y
+		menu_step 1
+	}
+
+	// the lit line moved to the next that can be chosen, Step a line at a time
+	void menu_step int Step {
+		int N = (int)MenuWords.length
+		if N == 0 {
+			return
+		}
+		int At = MenuLit
+		for k in N {
+			At = At + Step
+			if At < 0 {
+				At = N - 1
+			} else if At >= N {
+				At = 0
+			}
+			if MenuCan[At] && MenuActions[At].length > 0 {
+				MenuLit = At
+				break
+			}
+		}
+		// (scrolled so it shows)
+		int Rows = menu_rows_shown
+		if MenuLit < MenuTop {
+			MenuTop = MenuLit
+		} else if MenuLit >= MenuTop + Rows {
+			MenuTop = MenuLit - Rows + 1
+		}
+	}
+
+	void menu_scroll int Rows {
+		int Most = (int)MenuWords.length - menu_rows_shown
+		MenuTop += Rows
+		MenuTop = MenuTop > Most ? Most : MenuTop
+		MenuTop = MenuTop < 0 ? 0 : MenuTop
+	}
+
+	// a line chosen
+	void menu_choose int I {
+		if I < 0 || I >= (int)MenuActions.length || !MenuCan[I] || MenuActions[I].length == 0 {
+			return
+		}
+		str Action = MenuActions[I].copy
+		if Action == "other apps" {
+			menu_all_apps
+			return
+		}
+		MenuOpen = false
+		if Action.starts_with "app " {
+			int A = Action[4 to].to_int
+			list str Paths = picked_paths
+			apps.start MenuApps[A], Paths
+		} else if Action == "for good" && !Sure {
+			Sure = true
+			// (asked again, the menu still open)
+			int Lit = MenuLit
+			int Top = MenuTop
+			menu_for Cursor
+			MenuOpen = true
+			MenuLit = Lit
+			MenuTop = Top
+		} else {
+			do_button Action
+		}
+	}
+
+	// ---- changing a name (F2)
+
+	void start_rename {
+		if picked_count != 1 || (trash.holds(Here) && !searching) {
+			return
+		}
+		int I = -1
+		for i in Shown.length {
+			if Picked[i] {
+				I = (int)i
+			}
+		}
+		Renaming = I
+		RenameText = Shown[I].Name.copy
+		// (the cursor before its ending: "notes|.txt", as a name's changed)
+		RenameAt = RenameText.length
+		if !Shown[I].Folder {
+			long Dot = -1
+			for k in RenameText.length {
+				if RenameText[k] == '.' && k > 0 {
+					Dot = (long)k
+				}
+			}
+			if Dot > 0 {
+				RenameAt = Dot
+			}
+		}
+		Cursor = I
+		show_cursor
+	}
+
+	// the name as it's been typed, given (false: it can't be, and it's
+	// still being changed)
+	bool finish_rename {
+		if Renaming < 0 || Renaming >= (int)Shown.length {
+			Renaming = -1
+			return true
+		}
+		str Name = RenameText.trim
+		str From = Shown[Renaming].Path.copy
+		if Name == Shown[Renaming].Name {
+			Renaming = -1
+			return true
+		}
+		if Name.length == 0 || Name.contains("/") || Name == "." || Name == ".." {
+			Note = "A name can't be empty, or have / in it"
+			return false
+		}
+		str To = listing.join listing.parent(From), Name
+		if files.exists(To) || directories.exists(To) {
+			Note = "There's already a " + Name + " here"
+			return false
+		}
+		bool Done = trash.move_to From, To
+		Renaming = -1
+		if !Done {
+			Note = "Couldn't rename it"
+			return true
+		}
+		Note = ""
+		after_rename To
+		return true
+	}
+
+	// shown again after a name's changed (or a folder made): it picked
+	void after_rename const str &Path {
+		if searching {
+			search_again
+			return
+		}
+		reload
+		pick_none
+		for i in Shown.length {
+			if Shown[i].Path == Path {
+				pick_only (int)i
+				show_cursor
+			}
+		}
+	}
+
+	// a key while a name's being changed
+	void typed_in_rename const str &K {
+		if K == "escape" {
+			Renaming = -1
+			Note = ""
+		} else if K == "enter" {
+			finish_rename
+		} else if K == "backspace" {
+			if RenameAt > 0 {
+				long From = RenameAt - 1
+				while From > 0 && look.inside_a_letter(RenameText, From) {
+					From--
+				}
+				str Before = From > 0 ? RenameText[0 to From - 1] : ""
+				str After = RenameAt < RenameText.length ? RenameText[RenameAt to] : ""
+				RenameText = Before + After
+				RenameAt = From
+			}
+		} else if K == "delete" {
+			if RenameAt < RenameText.length {
+				long To = RenameAt + 1
+				while To < RenameText.length && look.inside_a_letter(RenameText, To) {
+					To++
+				}
+				str Before = RenameAt > 0 ? RenameText[0 to RenameAt - 1] : ""
+				str After = To < RenameText.length ? RenameText[To to] : ""
+				RenameText = Before + After
+			}
+		} else if K == "left" {
+			if RenameAt > 0 {
+				RenameAt--
+				while RenameAt > 0 && look.inside_a_letter(RenameText, RenameAt) {
+					RenameAt--
+				}
+			}
+		} else if K == "right" {
+			if RenameAt < RenameText.length {
+				RenameAt++
+				while RenameAt < RenameText.length && look.inside_a_letter(RenameText, RenameAt) {
+					RenameAt++
+				}
+			}
+		} else if K == "home" {
+			RenameAt = 0
+		} else if K == "end" {
+			RenameAt = RenameText.length
+		} else if K == "ctrl+a" {
+			RenameText = ""
+			RenameAt = 0
+		} else if is_letter K {
+			str Before = RenameAt > 0 ? RenameText[0 to RenameAt - 1] : ""
+			str After = RenameAt < RenameText.length ? RenameText[RenameAt to] : ""
+			RenameText = Before + K + After
+			RenameAt += K.length
+		}
+	}
+
+	// a new folder here, its name being given at once
+	void new_folder {
+		if searching || trash.holds(Here) {
+			return
+		}
+		str Name = trash.free_name Here, "New folder"
+		str Path = listing.join Here, Name
+		directories.make Path else {
+			Note = "Couldn't make a folder here"
+			return
+		}
+		after_rename Path
+		start_rename
+	}
+
+	// ---- dragging and dropping
+
+	// the folder at a zone things can be dropped on ("": none): a folder's
+	// tile (not one being dragged), a place, a folder in the path bar
+	str drop_folder int Kind, int Index {
+		str Folder = ""
+		if Kind == ITEM && Index >= 0 && Index < (int)Shown.length && Shown[Index].Folder {
+			Folder = Shown[Index].Path.copy
+		} else if Kind == PLACE && Index >= 0 && Index < (int)Places.length {
+			Folder = Places[Index].Path.copy
+		} else if Kind == CRUMB {
+			list crumb All = crumbs
+			if Index >= 0 && Index < (int)All.length {
+				Folder = All[Index].Path.copy
+			}
+		}
+		if Dragging {
+			for P in DragPaths {
+				// (not into itself, nor where it is already)
+				if Folder == P || Folder.starts_with(P + "/") || Folder == listing.parent(P) {
+					return ""
+				}
+			}
+		}
+		return Folder
+	}
+
+	// what's under a point, as a place to drop on (DropKind and DropIndex)
+	void aim_at double X, double Y {
+		int Z = zone_at X, Y
+		int Kind = Z < 0 ? 0 : Zones[Z].Kind
+		int Index = Z < 0 ? -1 : Zones[Z].Index
+		if drop_folder(Kind, Index).length == 0 {
+			Kind = 0
+			Index = -1
+		}
+		DropKind = Kind
+		DropIndex = Index
+	}
+
+	// Paths moved (or copied) into a folder: the trash's is the trash.
+	// What went wrong, said in Note.
+	void put_into const list str &Paths, const str &Folder, bool Copy {
+		int Failed = 0
+		bool ToTrash = Folder == trash.files
+		for P in Paths {
+			if listing.parent(P) == Folder || Folder == P || Folder.starts_with(P + "/") {
+				continue
+			}
+			bool Done = false
+			if ToTrash {
+				Done = trash.put P
+			} else {
+				str Into = listing.join Folder, trash.free_name(Folder, listing.name_of(P))
+				Done = Copy ? trash.copy_to(P, Into) : trash.move_to(P, Into)
+			}
+			if !Done {
+				Failed++
+			}
+		}
+		str Did = ToTrash ? "move to the trash" : (Copy ? "copy" : "move")
+		Note = Failed > 0 ? "Couldn't " + Did + " " + Failed.text + " of them" : ""
+		after_change
+	}
+
+	// the button let go: what was dragged, dropped where it's let go
+	void let_go {
+		bool Was = Dragging
+		Dragging = false
+		Pressed = -1
+		if Was {
+			aim_at (double)C.mouse_x, (double)C.mouse_y
+			str Folder = drop_folder DropKind, DropIndex
+			list str Paths = DragPaths.copy
+			DropKind = 0
+			DropIndex = -1
+			if Folder.length > 0 {
+				put_into Paths, Folder, gui.ctrl_held
+			}
+		}
+		C.redraw
+	}
+
+	// files from another program, dragged over: where they'd go, lit
+	void arriving {
+		if C.mouse_x < 0 {
+			Arriving = false
+			DropKind = 0
+			DropIndex = -1
+		} else {
+			Arriving = true
+			aim_at (double)C.mouse_x, (double)C.mouse_y
+		}
+		C.redraw
+	}
+
+	// files from another program, dropped: copied into the folder they're
+	// on, or here
+	void dropped_in {
+		list str Paths = C.dropped
+		aim_at (double)C.mouse_x, (double)C.mouse_y
+		str Folder = drop_folder DropKind, DropIndex
+		Arriving = false
+		DropKind = 0
+		DropIndex = -1
+		if Folder.length == 0 {
+			Folder = searching || trash.holds(Here) ? "" : Here.copy
+		}
+		if Folder.length == 0 {
+			Note = "Drop them on a folder"
+		} else {
+			put_into Paths, Folder, true
+		}
+		C.redraw
 	}
 
 	// ---- network drives
@@ -698,7 +1372,7 @@ object rider : gui.window {
 	}
 
 	double files_height {
-		return (double)C.height - (double)(TOP + GAP) - (double)(SELECTION + GAP)
+		return (double)C.height - (double)(TOP + GAP)
 	}
 
 	int columns {
@@ -762,10 +1436,48 @@ object rider : gui.window {
 		if wide {
 			draw_preview
 		}
-		draw_selection
+		draw_status
 		if DrivesOpen {
 			draw_drives
 		}
+		if Dragging {
+			draw_dragged
+		}
+		if MenuOpen {
+			draw_menu
+		}
+	}
+
+	// ---- icons: CabRider's own (lines), or the theme's (Papirus...)
+
+	// the theme's icon for a thing shown ("": none, or not asked for)
+	str theme_icon int I {
+		if !ThemeIcons {
+			return ""
+		}
+		if Shown[I].Folder {
+			str Special = ""
+			for P in Places {
+				if P.Path == Shown[I].Path {
+					Special = theme_place_icon P.Icon
+				}
+			}
+			return Icons.for_folder Special
+		}
+		str Type = mime.of_name Shown[I].Name
+		return Icons.for_type Type
+	}
+
+	// a thing's icon, Size across, its top left at X, Y
+	void draw_icon_of int I, double X, double Y, double Size {
+		str File = theme_icon I
+		if File.length > 0 {
+			C.image_fitted X, Y, Size, Size, File
+			return
+		}
+		bool Folder = Shown[I].Folder
+		str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
+		look.icon C, Icon, X, Y, Size, Folder ? ACCENT : TEXT
 	}
 
 	// the folders from the top to Here: Home's below it, the trash's below it
@@ -840,6 +1552,12 @@ object rider : gui.window {
 			if Last || lit(CRUMB, (int)i) {
 				C.set_color BORDER
 				C.fill_round_rectangle X, 12.0, Width, 28.0, CONTROL_RADIUS
+			}
+			if lit_drop CRUMB, (int)i {
+				C.set_color ACCENT
+				C.set_line_width 2.0
+				C.round_rectangle X + 1.0, 13.0, Width - 2.0, 26.0, CONTROL_RADIUS
+				C.set_line_width 1.0
 			}
 			C.set_color Last ? TEXT : SUBTEXT
 			C.write X + 10.0, 17.0, All[i].Label
@@ -920,7 +1638,18 @@ object rider : gui.window {
 				C.set_color BORDER
 				C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
 			}
-			look.icon C, Places[i].Icon, 18.0, Y + 10.0, 20.0, On ? ACCENT : TEXT
+			str Themed = ThemeIcons ? Icons.for_folder(theme_place_icon(Places[i].Icon)) : ""
+			if Themed.length > 0 {
+				C.image_fitted 14.0, Y + 6.0, 28.0, 28.0, Themed
+			} else {
+				look.icon C, Places[i].Icon, 18.0, Y + 10.0, 20.0, On ? ACCENT : TEXT
+			}
+			if lit_drop PLACE, (int)i {
+				C.set_color ACCENT
+				C.set_line_width 2.0
+				C.round_rectangle 9.0, Y + 1.0, 38.0, 38.0, 10.0
+				C.set_line_width 1.0
+			}
 			add_zone 8.0, Y, 40.0, 40.0, PLACE, (int)i, ""
 		}
 		// the network drives, at the bottom
@@ -988,16 +1717,32 @@ object rider : gui.window {
 			C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, (double)TILE_HEIGHT - 1.0, 10.0
 		}
 		bool Folder = Shown[I].Folder
-		str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
-		double Scale = 36.0 / 24.0
-		C.set_color Folder ? ACCENT : TEXT
-		C.set_line_width 1.5 * Scale
-		C.path X + W / 2.0 - 18.0, Y + 22.0, Scale, look.icon_path(Icon)
-		C.set_font "Sans 12"
-		C.set_color TEXT
-		str Name = look.fitted C, Shown[I].Name, W - 12.0
-		look.write_centered C, X + W / 2.0, Y + 68.0, Name
-		add_zone X, Y, W, (double)TILE_HEIGHT, ITEM, I, ""
+		str File = theme_icon I
+		if File.length > 0 {
+			C.image_fitted X + W / 2.0 - 22.0, Y + 14.0, 44.0, 44.0, File
+		} else {
+			str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
+			double Scale = 36.0 / 24.0
+			C.set_color Folder ? ACCENT : TEXT
+			C.set_line_width 1.5 * Scale
+			C.path X + W / 2.0 - 18.0, Y + 22.0, Scale, look.icon_path(Icon)
+		}
+		// (lit where dragged things would go)
+		if lit_drop ITEM, I {
+			C.set_color ACCENT
+			C.set_line_width 2.0
+			C.round_rectangle X + 1.0, Y + 1.0, W - 2.0, (double)TILE_HEIGHT - 2.0, 10.0
+			C.set_line_width 1.0
+		}
+		if Renaming == I {
+			draw_rename X + 6.0, Y + 64.0, W - 12.0
+		} else {
+			C.set_font "Sans 12"
+			C.set_color TEXT
+			str Name = look.fitted C, Shown[I].Name, W - 12.0
+			look.write_centered C, X + W / 2.0, Y + 68.0, Name
+		}
+		add_zone X, Y, W, (double)TILE_HEIGHT, ITEM, I, """"
 	}
 
 	// what a search found: a row each, its matched letters lit
@@ -1023,8 +1768,7 @@ object rider : gui.window {
 				C.round_rectangle X + 0.5, Y + 0.5, RowW - 1.0, 55.0, 10.0
 			}
 			bool Folder = Shown[I].Folder
-			str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
-			look.icon C, Icon, X + 12.0, Y + 16.0, 24.0, Folder ? ACCENT : TEXT
+			draw_icon_of I, X + 12.0, Y + 16.0, 24.0
 			// the size, on the right
 			C.set_font "Sans 12"
 			str Size = Folder ? "folder" : listing.size_text(Shown[I].Size)
@@ -1035,7 +1779,11 @@ object rider : gui.window {
 			str Where = Shown[I].Where.length > 0 ? Shown[I].Where : "Here"
 			C.write X + 48.0, Y + 30.0, look.fitted(C, Where, RowW - 80.0 - SizeW)
 			// its name, the letters that matched lit
-			draw_lit_name X + 48.0, Y + 10.0, I, RowW - 80.0 - SizeW
+			if Renaming == I {
+				draw_rename X + 44.0, Y + 4.0, RowW - 80.0 - SizeW
+			} else {
+				draw_lit_name X + 48.0, Y + 10.0, I, RowW - 80.0 - SizeW
+			}
 			add_zone X, Y, RowW, 56.0, ITEM, I, ""
 		}
 		draw_scroll_bar X0 + W - 6.0, Y0 + 8.0, files_height - 16.0
@@ -1094,7 +1842,18 @@ object rider : gui.window {
 			int Files = (int)Shown.length - Folders
 			C.set_color FIELD
 			C.fill_round_rectangle X, Y, W, 96.0, CONTROL_RADIUS
-			look.icon C, "folder", X + W / 2.0 - 24.0, Y + 24.0, 48.0, ACCENT
+			str Special = ""
+			for P in Places {
+				if P.Path == Here {
+					Special = theme_place_icon P.Icon
+				}
+			}
+			str Themed = ThemeIcons ? Icons.for_folder(Special) : ""
+			if Themed.length > 0 {
+				C.image_fitted X + W / 2.0 - 28.0, Y + 20.0, 56.0, 56.0, Themed
+			} else {
+				look.icon C, "folder", X + W / 2.0 - 24.0, Y + 24.0, 48.0, ACCENT
+			}
 			C.set_font "Sans Bold 13"
 			C.set_color TEXT
 			list crumb All = crumbs
@@ -1122,7 +1881,7 @@ object rider : gui.window {
 			C.write X, Y + 22.0, listing.size_text(Bytes) + " in files"
 			double At = Y + 52.0
 			for i in Shown.length {
-				if !Picked[i] || At > Y0 + H - 40.0 {
+				if !Picked[i] || At > Y0 + H - status_height - 40.0 {
 					continue
 				}
 				C.set_color TEXT
@@ -1198,8 +1957,7 @@ object rider : gui.window {
 		} else {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 96.0, CONTROL_RADIUS
-			str Icon = Folder ? "folder" : listing.kind(Name)
-			look.icon C, Icon, X + W / 2.0 - 24.0, At + 24.0, 48.0, Folder ? ACCENT : TEXT
+			draw_icon_of I, X + W / 2.0 - 24.0, At + 24.0, 48.0
 			At += 108.0
 		}
 		if !(!Folder && playable(Name)) {
@@ -1245,22 +2003,16 @@ object rider : gui.window {
 		C.write X + 64.0, Y, look.fitted(C, Value, W - 64.0)
 	}
 
-	// what's selected, and what can be done with it
-	void draw_selection {
-		double X0 = (double)(SIDE + GAP)
-		double W = files_width
-		double Y0 = (double)C.height - (double)SELECTION
-		str CardEdge = edge
-		look.card_edged C, X0, Y0, W, (double)SELECTION, CardEdge
-		C.set_font "Sans 13"
-		list str Words
-		list str Actions
-		str Says = ""
-		str More = ""
+	// ---- the status card: what's selected, what's held to paste, what
+	// went wrong; at the foot of the preview card (floating at the foot of
+	// the files, with no preview). What it says, and its buttons:
+
+	// its words: the first line (bold), the second, and the buttons
+	void status_words str &Says, str &More, list str &Words, list str &Actions {
 		int N = picked_count
 		if Held.length > 0 {
 			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
-			More = searching ? "go to a folder to put them in" : "to here?"
+			More = searching ? "Go to a folder to put them in" : "Paste them here, or in a folder"
 			if !searching {
 				Words.add Moving ? "Move here" : "Copy here"
 				Actions.add "paste"
@@ -1269,10 +2021,10 @@ object rider : gui.window {
 			Actions.add "cancel"
 		} else if N > 0 && trash.holds(Here) && !searching {
 			Says = N.text + " selected"
-			More = "in the trash"
+			More = "In the trash"
 			Words.add "Put back"
 			Actions.add "restore"
-			Words.add Sure ? "Really delete?" : "Delete for good"
+			Words.add Sure ? "Really?" : "Delete"
 			Actions.add "for good"
 		} else if N > 0 {
 			long Bytes = 0
@@ -1283,20 +2035,11 @@ object rider : gui.window {
 			}
 			Says = N.text + " selected"
 			More = Bytes > 0 ? listing.size_text(Bytes) : ""
-			Words.add searching ? "Show where" : "Open"
-			Actions.add searching ? "where" : "open"
-			if searching {
-				Words.add "Open"
-				Actions.add "open"
+			if Note.length > 0 {
+				More = Note.copy
 			}
-			Words.add "Copy"
-			Actions.add "copy"
-			Words.add "Move"
-			Actions.add "move"
-			Words.add "Delete"
-			Actions.add "delete"
 		} else if Note.length > 0 {
-			More = Note.copy
+			Says = Note.copy
 		} else if !searching {
 			int Folders = 0
 			for E in Shown {
@@ -1304,47 +2047,222 @@ object rider : gui.window {
 					Folders++
 				}
 			}
-			More = counted(Folders, "folder") + ", " + counted((int)Shown.length - Folders, "file")
+			Says = counted(Folders, "folder") + ", " + counted((int)Shown.length - Folders, "file")
 		}
-		// the buttons, from the right (the first, in bold, is what Enter does)
-		list double Widths
-		list double Lefts
+	}
+
+	// how tall it is (0: nothing to say)
+	double status_height {
+		str Says = ""
+		str More = ""
+		list str Words
+		list str Actions
+		status_words Says, More, Words, Actions
+		if Says.length == 0 {
+			return 0.0
+		}
+		double H = 16.0 + (double)STATUS_ROW
+		if More.length > 0 {
+			H += (double)STATUS_ROW
+		}
+		if Words.length > 0 {
+			H += 40.0
+		}
+		return H + 12.0
+	}
+
+	void draw_status {
+		str Says = ""
+		str More = ""
+		list str Words
+		list str Actions
+		status_words Says, More, Words, Actions
+		double H = status_height
+		if H == 0.0 {
+			return
+		}
+		double W = 0.0
+		double X0 = 0.0
+		double Y0 = 0.0
+		if wide {
+			// (inside the preview card, at its foot)
+			W = (double)PREVIEW - 24.0
+			X0 = (double)C.width - (double)PREVIEW + 12.0
+			Y0 = (double)C.height - 12.0 - H
+			C.set_color FIELD
+			C.fill_round_rectangle X0, Y0, W, H, CONTROL_RADIUS
+		} else {
+			// (no preview: only what's worth saying, floating over the files)
+			if picked_count == 0 && Held.length == 0 && Note.length == 0 {
+				return
+			}
+			W = 260.0
+			X0 = (double)C.width - 12.0 - W
+			Y0 = (double)C.height - 12.0 - H
+			str Edge = edge
+			look.card_edged C, X0, Y0, W, H, Edge
+		}
+		C.set_font "Sans Bold 13"
+		C.set_color TEXT
+		C.write X0 + 12.0, Y0 + 12.0, look.fitted(C, Says, W - 24.0)
+		double At = Y0 + 12.0 + (double)STATUS_ROW
+		if More.length > 0 {
+			C.set_font "Sans 12"
+			C.set_color SUBTEXT
+			C.write X0 + 12.0, At, look.fitted(C, More, W - 24.0)
+			At += (double)STATUS_ROW
+		}
+		if Words.length == 0 {
+			return
+		}
+		// the buttons, side by side (the first, in bold, is what Enter does)
+		double Bx = X0 + 12.0
+		double By = At + 4.0
 		for i in Words.length {
-			C.set_font i == 0 ? "Sans Bold 13" : "Sans 13"
-			Widths.add C.text_width(Words[i]) + 24.0
-			Lefts.add 0.0
-		}
-		double X = X0 + W - 10.0
-		for k in Words.length {
-			long i = Words.length - 1 - k
-			X -= Widths[i]
-			Lefts[i] = X
-			X -= 8.0
-		}
-		for i in Words.length {
-			double ButtonW = Widths[i]
 			bool First = i == 0
-			bool Danger = Actions[i] == "delete" || Actions[i] == "for good"
+			C.set_font First ? "Sans Bold 13" : "Sans 13"
+			double Bw = C.text_width(Words[i]) + 24.0
+			bool Danger = Actions[i] == "for good"
 			str Fill = First ? ACCENT.copy : BORDER.copy
 			str Ink = First ? ON_ACCENT.copy : (Danger ? DANGER.copy : TEXT.copy)
-			if Actions[i] == "for good" && Sure {
+			if Danger && Sure {
 				Fill = DANGER.copy
 				Ink = ON_ACCENT.copy
 			} else if !First && lit(BUTTON, (int)i) {
 				Fill = TRACK.copy
 			}
-			C.set_font First ? "Sans Bold 13" : "Sans 13"
-			look.button C, Lefts[i], Y0 + 10.0, ButtonW, Words[i], Fill, Ink
-			add_zone Lefts[i], Y0 + 10.0, ButtonW, 32.0, BUTTON, (int)i, Actions[i]
+			look.button C, Bx, By, Bw, Words[i], Fill, Ink
+			add_zone Bx, By, Bw, 32.0, BUTTON, (int)i, Actions[i]
+			Bx += Bw + 8.0
 		}
-		C.set_font "Sans 13"
+	}
+
+	// ---- a name being changed (F2): a box over where it's written
+
+	void draw_rename double X, double Y, double W {
+		C.set_font "Sans 12"
+		C.set_color FIELD
+		C.fill_round_rectangle X, Y, W, 24.0, 6.0
+		C.set_color ACCENT
+		C.set_line_width 1.0
+		C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, 23.0, 6.0
+		// (the end of a long name shows, where the cursor is)
+		str Before = RenameText[0 to RenameAt - 1]
+		if RenameAt == 0 {
+			Before = ""
+		}
+		double Room = W - 12.0
+		double Shift = C.text_width(Before) > Room - 4.0 ? C.text_width(Before) - (Room - 4.0) : 0.0
+		C.clip X + 4.0, Y, W - 8.0, 24.0
 		C.set_color TEXT
-		C.write X0 + 16.0, Y0 + 17.0, Says
-		if More.length > 0 {
-			double After = Says.length > 0 ? X0 + 16.0 + C.text_width(Says + " ") : X0 + 16.0
-			str Dot = Says.length > 0 ? "· " : ""
-			C.set_color SUBTEXT
-			C.write After, Y0 + 17.0, look.fitted(C, Dot + More, X - After - 8.0)
+		C.write X + 6.0 - Shift, Y + 4.0, RenameText
+		C.fill_rectangle X + 6.0 - Shift + C.text_width(Before), Y + 4.0, 1.5, 16.0
+		C.unclip
+		C.part "entry", "New name: " + RenameText, X, Y, W, 24.0
+	}
+
+	// ---- dragging
+
+	bool lit_drop int Kind, int Index {
+		return (Dragging || Arriving) && DropKind == Kind && DropIndex == Index
+	}
+
+	// what's dragged, by the pointer: how many, and whether they'd be moved
+	void draw_dragged {
+		str Words = (gui.ctrl_held ? "Copy " : "Move ") + counted((int)DragPaths.length, "thing")
+		str Where = drop_folder DropKind, DropIndex
+		if Where.length > 0 {
+			Words = Words + (trash.holds(Where) || Where == trash.files ? " to the trash" : " to " + listing.name_of(Where))
+		}
+		C.set_font "Sans 12"
+		double W = C.text_width(Words) + 24.0
+		double X = (double)C.mouse_x + 16.0
+		double Y = (double)C.mouse_y + 12.0
+		if X + W > (double)C.width - 4.0 {
+			X = (double)C.width - 4.0 - W
+		}
+		look.card_edged C, X, Y, W, 28.0, ACCENT
+		C.set_color TEXT
+		C.write X + 12.0, Y + 6.0, Words
+	}
+
+	// ---- the right click's menu
+
+	void draw_menu {
+		int Rows = menu_rows_shown
+		double H = menu_height
+		double X = MenuX
+		double Y = MenuY
+		look.card_edged C, X, Y, (double)MENU_WIDTH, H, ACCENT
+		add_zone X, Y, (double)MENU_WIDTH, H, POPUP, 0, ""
+		C.part "list", "What can be done", X, Y, (double)MENU_WIDTH, H
+		double RowY = Y + 6.0
+		for k in Rows {
+			int i = MenuTop + (int)k
+			if i >= (int)MenuWords.length {
+				break
+			}
+			double Ry = RowY
+			RowY += (double)menu_row_height(i)
+			if MenuWords[i].length == 0 {
+				// (a line between parts)
+				C.set_color BORDER
+				C.fill_rectangle X + 12.0, Ry + 6.0, (double)MENU_WIDTH - 24.0, 1.0
+				continue
+			}
+			if MenuActions[i].length == 0 {
+				// (a heading: "Open with")
+				C.set_font "Sans Bold 11"
+				C.set_color FAINT
+				C.write X + 14.0, Ry + 8.0, MenuWords[i].upper
+				continue
+			}
+			bool On = i == MenuLit && MenuCan[i]
+			if On {
+				C.set_color BORDER
+				C.fill_round_rectangle X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW, CONTROL_RADIUS
+			}
+			double Tx = X + 14.0
+			if MenuActions[i].starts_with "app " {
+				// (a program: its icon, from the theme, if it has one)
+				int A = MenuActions[i][4 to].to_int
+				str File = Icons.for_app MenuApps[A].Icon
+				if File.length > 0 {
+					C.image_fitted Tx, Ry + 5.0, 20.0, 20.0, File
+				} else {
+					look.icon C, "launcher", Tx + 1.0, Ry + 6.0, 18.0, SUBTEXT
+				}
+				Tx += 28.0
+			}
+			if MenuChecks[i] {
+				look.icon C, "check", X + (double)MENU_WIDTH - 32.0, Ry + 7.0, 16.0, ACCENT
+			}
+			bool Harm = MenuActions[i] == "trash" || MenuActions[i] == "for good"
+			str Ink = MenuCan[i] ? (Harm ? DANGER.copy : TEXT.copy) : FAINT.copy
+			C.set_font "Sans 13"
+			C.set_color Ink
+			double KeyW = 0.0
+			if MenuKeys[i].length > 0 {
+				C.set_font "Sans 11"
+				KeyW = C.text_width(MenuKeys[i]) + 12.0
+				C.set_color FAINT
+				C.write X + (double)MENU_WIDTH - 14.0 - KeyW + 12.0, Ry + 8.0, MenuKeys[i]
+				C.set_font "Sans 13"
+				C.set_color Ink
+			}
+			C.write Tx, Ry + 6.0, look.fitted(C, MenuWords[i], X + (double)MENU_WIDTH - 14.0 - KeyW - Tx - 20.0)
+			add_zone X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW, MENU_ITEM, i, ""
+			int Part = C.part "menu item", MenuWords[i], X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW
+			if On {
+				C.focus_part Part
+			}
+		}
+		// (more below, or above: a little arrow)
+		if MenuTop > 0 {
+			look.icon C, "up", X + (double)MENU_WIDTH / 2.0 - 6.0, Y + 1.0, 12.0, SUBTEXT
+		}
+		if MenuTop + Rows < (int)MenuWords.length {
+			look.icon C, "down", X + (double)MENU_WIDTH / 2.0 - 6.0, Y + H - 13.0, 12.0, SUBTEXT
 		}
 	}
 
@@ -1431,6 +2349,23 @@ object rider : gui.window {
 	}
 
 	void moved {
+		// dragging: begun once it's moved a little from where it was pressed
+		if Pressed >= 0 && gui.mouse_held && !Dragging && !MenuOpen && Renaming < 0 {
+			int Dx = C.mouse_x - PressX
+			int Dy = C.mouse_y - PressY
+			if Dx * Dx + Dy * Dy > 64 && Pressed < (int)Shown.length {
+				if !Picked[Pressed] {
+					pick_only Pressed
+				}
+				DragPaths = picked_paths
+				Dragging = DragPaths.length > 0
+			}
+		}
+		if Dragging {
+			aim_at (double)C.mouse_x, (double)C.mouse_y
+			C.redraw
+			return
+		}
 		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
 		int Kind = Z < 0 ? 0 : Zones[Z].Kind
 		int Index = Z < 0 ? 0 : Zones[Z].Index
@@ -1443,6 +2378,11 @@ object rider : gui.window {
 
 	void wheeled {
 		double Steps = C.wheel_steps
+		if MenuOpen {
+			menu_scroll Steps > 0.0 ? -1 : 1
+			C.redraw
+			return
+		}
 		if Steps > 0.0 {
 			scroll_by -1
 		} else if Steps < 0.0 {
@@ -1451,9 +2391,37 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	void right_clicked {
+		if Renaming >= 0 {
+			finish_rename
+		}
+		open_menu_at (double)C.mouse_x, (double)C.mouse_y
+		C.redraw
+	}
+
 	void clicked {
 		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
 		C.redraw
+		Pressed = -1
+		// the menu: a line chosen, or (clicked anywhere else) closed
+		if MenuOpen {
+			if Z >= 0 && Zones[Z].Kind == MENU_ITEM {
+				menu_choose Zones[Z].Index
+			} else if Z < 0 || Zones[Z].Kind != POPUP {
+				MenuOpen = false
+			}
+			return
+		}
+		// a name being changed: given, unless its own box was clicked
+		if Renaming >= 0 {
+			bool Own = Z >= 0 && Zones[Z].Kind == ITEM && Zones[Z].Index == Renaming
+			if Own {
+				return
+			}
+			if !finish_rename {
+				return
+			}
+		}
 		if Z < 0 {
 			DrivesOpen = false
 			return
@@ -1461,6 +2429,12 @@ object rider : gui.window {
 		int Kind = Zones[Z].Kind
 		int Index = Zones[Z].Index
 		str Action = Zones[Z].Action.copy
+		if Kind == ITEM && C.clicks == 1 {
+			// (perhaps dragged from here)
+			Pressed = Index
+			PressX = C.mouse_x
+			PressY = C.mouse_y
+		}
 		// the drives card closes when anything but it is clicked
 		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS
 		if DrivesOpen && !InDrives {
@@ -1527,8 +2501,38 @@ object rider : gui.window {
 
 	void typed {
 		str K = key
+		if MenuOpen {
+			if K == "escape" || K == "menu" || K == "shift+f10" {
+				MenuOpen = false
+			} else if K == "up" || K == "shift+tab" {
+				menu_step -1
+			} else if K == "down" || K == "tab" {
+				menu_step 1
+			} else if K == "home" {
+				MenuLit = -1
+				menu_step 1
+			} else if K == "end" {
+				MenuLit = (int)MenuWords.length
+				menu_step -1
+			} else if K == "enter" || K == " " || K == "space" {
+				menu_choose MenuLit
+			}
+			C.redraw
+			return
+		}
+		if Renaming >= 0 {
+			typed_in_rename K
+			C.redraw
+			return
+		}
 		if DrivesOpen {
 			typed_in_drives K
+		} else if K == "menu" || K == "shift+f10" {
+			open_menu_by_keys
+		} else if K == "f2" {
+			start_rename
+		} else if K == "ctrl+shift+n" || K == "ctrl+N" {
+			new_folder
 		} else if K == "escape" {
 			if searching {
 				Typed = ""
