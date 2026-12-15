@@ -45,8 +45,7 @@ const int SIDE = 56          // the places' width
 const int PREVIEW = 232      // the preview's width
 const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
 const int MENU_ROW = 30      // a line of the right click's menu
-const int MENU_WIDTH = 260
-const int MOST_APPS = 5      // programs listed in the menu to open a file with
+const int MENU_WIDTH = 300
 const int TILE_HEIGHT = 104
 const int TILE_WIDTH = 140   // the narrowest a tile gets
 const int ROW = 58           // a thing found by a search: 56, and 2 between
@@ -290,6 +289,7 @@ object rider : gui.window {
 	int MenuLit = -1         // the line the keys (or the mouse) are on
 	int MenuTop              // lines scrolled past (a long list of programs)
 	list app MenuApps        // the programs its "app N" lines start
+	str MenuType             // the MIME type they open (what's chosen is kept for it)
 	list app AllApps         // every program, read once, when first needed
 	bool AppsRead
 	// a name being changed (F2): which, what it is now, where the cursor is
@@ -305,6 +305,16 @@ object rider : gui.window {
 	int DropKind             // where they'd go, lit (a folder's tile, a place, a folder in the path bar)
 	int DropIndex
 	bool Arriving            // files from another program being dragged over
+	// a box dragged out over the files, picking what it touches: where it
+	// began (its Y counted as if nothing were scrolled), where it is now,
+	// and what was picked before it (Ctrl held: kept)
+	bool BoxPressed
+	bool Boxing
+	double BoxX
+	double BoxY
+	double BoxToX
+	double BoxToY
+	list bool BoxBefore
 
 	void build {
 		set_title "CabRider"
@@ -517,11 +527,43 @@ object rider : gui.window {
 				return
 			}
 		}
+		// (each with the program that opens its kind: the one chosen last,
+		// else the desktop's)
 		for P in Paths {
-			if files.exists P {
+			if !files.exists(P) {
+				continue
+			}
+			int A = app_for type_of(P)
+			if A >= 0 {
+				list str One = {P.copy}
+				apps.start AllApps[A], One
+			} else {
 				desktop.open P
 			}
 		}
+	}
+
+	// the program that opens a kind of file, in AllApps (-1: none): the one
+	// chosen for it last in CabRider, else the desktop's chosen one
+	// (mimeapps.list), else the first that says it opens it
+	int app_for const str &Type {
+		read_apps
+		str Kept = setting "open " + Type
+		for i in AllApps.length {
+			if Kept.length > 0 && AllApps[i].Id == Kept {
+				return (int)i
+			}
+		}
+		list app For = apps.for_type AllApps, Type
+		if For.length == 0 {
+			return -1
+		}
+		for i in AllApps.length {
+			if AllApps[i].Id == For[0].Id {
+				return (int)i
+			}
+		}
+		return -1
 	}
 
 	// from a search: goes to the folder the first thing found is in, it picked
@@ -758,27 +800,28 @@ object rider : gui.window {
 		list str Paths = picked_paths
 		bool OneFile = N == 1 && !directories.exists(Paths[0])
 		bool OneFolder = N == 1 && directories.exists(Paths[0])
-		menu_add "Open", "open", "Enter", true, false
+		// Open with the program that opens it (Enter's), or another
+		bool Files = !InTrash
+		for P in Paths {
+			Files = Files && !directories.exists(P)
+		}
+		int With = -1
+		if Files {
+			MenuType = type_of Paths[0]
+			str Type = MenuType.copy
+			With = app_for Type
+		}
+		if With >= 0 {
+			MenuApps.add AllApps[With].copy
+			menu_add "Open with " + AllApps[With].Name, "app 0", "Enter", true, false
+		} else {
+			menu_add "Open", "open", "Enter", true, false
+		}
+		if Files {
+			menu_add "Another program…", "other apps", "", true, false
+		}
 		if searching {
 			menu_add "Show where it is", "where", "", true, false
-		}
-		// the programs that open it: the chosen one first
-		if !InTrash && !OneFolder {
-			read_apps
-			str Type = type_of Paths[0]
-			list app For = apps.for_type AllApps, Type
-			if For.length > 0 {
-				menu_line
-				menu_add "Open with", "", "", false, false
-				for k in For.length {
-					if (int)k >= MOST_APPS {
-						break
-					}
-					MenuApps.add For[k].copy
-					menu_add For[k].Name, "app " + ((int)MenuApps.length - 1).text, "", true, false
-				}
-			}
-			menu_add "Another program…", "other apps", "", true, false
 		}
 		menu_line
 		if InTrash {
@@ -795,6 +838,33 @@ object rider : gui.window {
 		menu_add "Copy the path", "copy path", "", true, false
 		menu_line
 		menu_add "Move to the trash", "trash", "Delete", true, false
+	}
+
+	// the programs that say they open its kind (its .desktop file's
+	// MimeType), the one that opens it now ticked; and Not listed?, for all
+	void menu_type_apps {
+		read_apps
+		double X = MenuX
+		double Y = MenuY
+		str Type = MenuType.copy
+		int With = app_for Type
+		str WithId = With >= 0 ? AllApps[With].Id : ""
+		list app For = apps.for_type AllApps, Type
+		menu_clear
+		menu_add "Open with", "", "", false, false
+		for A in For {
+			MenuApps.add A.copy
+			menu_add A.Name, "app " + ((int)MenuApps.length - 1).text, "", true, A.Id == WithId
+		}
+		if For.length == 0 {
+			menu_add "No program says it opens these", "", "", false, false
+		}
+		menu_line
+		menu_add "Not listed?", "all apps", "", true, false
+		MenuX = X
+		MenuY = Y
+		place_menu MenuX, MenuY
+		menu_step 1
 	}
 
 	// every program, to choose one to open it with
@@ -934,6 +1004,9 @@ object rider : gui.window {
 		}
 		str Action = MenuActions[I].copy
 		if Action == "other apps" {
+			menu_type_apps
+			return
+		} else if Action == "all apps" {
 			menu_all_apps
 			return
 		}
@@ -942,6 +1015,10 @@ object rider : gui.window {
 			int A = Action[4 to].to_int
 			list str Paths = picked_paths
 			apps.start MenuApps[A], Paths
+			// (kept: it opens this kind from now on, Enter's and the menu's first)
+			if MenuType.length > 0 {
+				keep_setting "open " + MenuType, MenuApps[A].Id
+			}
 		} else if Action == "for good" && !Sure {
 			Sure = true
 			// (asked again, the menu still open)
@@ -1178,6 +1255,11 @@ object rider : gui.window {
 		bool Was = Dragging
 		Dragging = false
 		Pressed = -1
+		BoxPressed = false
+		if Boxing {
+			box_to (double)C.mouse_x, (double)C.mouse_y
+			Boxing = false
+		}
 		if Was {
 			aim_at (double)C.mouse_x, (double)C.mouse_y
 			str Folder = drop_folder DropKind, DropIndex
@@ -1443,9 +1525,94 @@ object rider : gui.window {
 		if Dragging {
 			draw_dragged
 		}
+		if Boxing {
+			draw_box
+		}
 		if MenuOpen {
 			draw_menu
 		}
+	}
+
+	// ---- a box dragged out over the files
+
+	// how far down the files are scrolled, in pixels
+	double scrolled_by {
+		return (double)(Scroll * row_height)
+	}
+
+	// where a thing's tile (or a search's row) is, counted as if nothing
+	// were scrolled: X, Y, W, H
+	void place_of int I, double &X, double &Y, double &W, double &H {
+		double X0 = (double)(SIDE + GAP)
+		double Y0 = (double)(TOP + GAP)
+		if searching {
+			X = X0 + 8.0
+			Y = Y0 + 8.0 + (double)(ROW * I)
+			W = files_width - 16.0
+			H = 56.0
+			return
+		}
+		int Cols = columns
+		double TileW = (files_width - 2.0 * (double)PAD - (double)(GAP * (Cols - 1))) / (double)Cols
+		X = X0 + (double)PAD + (TileW + (double)GAP) * (double)(I % Cols)
+		Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + GAP) * (I / Cols))
+		W = TileW
+		H = (double)TILE_HEIGHT
+	}
+
+	// the box's corner moved to a point of the window (scrolled, near the
+	// files' top or foot): what it touches picked, with what was before
+	void box_to double Mx, double My {
+		double Top = (double)(TOP + GAP)
+		double Foot = (double)C.height
+		if My > Foot - 24.0 {
+			scroll_by 1
+		} else if My < Top + 24.0 {
+			scroll_by -1
+		}
+		BoxToX = Mx
+		BoxToY = My + scrolled_by
+		double L = BoxX < BoxToX ? BoxX : BoxToX
+		double R = BoxX < BoxToX ? BoxToX : BoxX
+		double T = BoxY < BoxToY ? BoxY : BoxToY
+		double B = BoxY < BoxToY ? BoxToY : BoxY
+		for i in Shown.length {
+			double X = 0.0
+			double Y = 0.0
+			double W = 0.0
+			double H = 0.0
+			place_of (int)i, X, Y, W, H
+			bool Touches = X < R && X + W > L && Y < B && Y + H > T
+			bool Was = (long)i < BoxBefore.length && BoxBefore[i]
+			Picked[i] = Was || Touches
+			if Touches {
+				Cursor = (int)i
+			}
+		}
+	}
+
+	void draw_box {
+		double Y0 = (double)(TOP + GAP)
+		double X = BoxX < BoxToX ? BoxX : BoxToX
+		double Y = (BoxY < BoxToY ? BoxY : BoxToY) - scrolled_by
+		double W = BoxX < BoxToX ? BoxToX - BoxX : BoxX - BoxToX
+		double H = BoxY < BoxToY ? BoxToY - BoxY : BoxY - BoxToY
+		// (kept to the files' card)
+		if Y < Y0 {
+			H -= Y0 - Y
+			Y = Y0
+		}
+		if Y + H > (double)C.height {
+			H = (double)C.height - Y
+		}
+		if W < 1.0 || H < 1.0 {
+			return
+		}
+		C.set_color "#89b4fa26"
+		C.fill_rectangle X, Y, W, H
+		C.set_color ACCENT
+		C.set_line_width 1.0
+		C.rectangle X + 0.5, Y + 0.5, W - 1.0, H - 1.0
 	}
 
 	// ---- icons: CabRider's own (lines), or the theme's (Papirus...)
@@ -2366,6 +2533,16 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
+		if BoxPressed && gui.mouse_held && !MenuOpen {
+			double Dx = (double)C.mouse_x - BoxX
+			double Dy = (double)C.mouse_y + scrolled_by - BoxY
+			if Boxing || Dx * Dx + Dy * Dy > 25.0 {
+				Boxing = true
+				box_to (double)C.mouse_x, (double)C.mouse_y
+				C.redraw
+				return
+			}
+		}
 		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
 		int Kind = Z < 0 ? 0 : Zones[Z].Kind
 		int Index = Z < 0 ? 0 : Zones[Z].Index
@@ -2460,7 +2637,18 @@ object rider : gui.window {
 		} else if Kind == ITEM {
 			click_item Index
 		} else if Kind == FILES {
-			pick_none
+			// (perhaps a box dragged out from here)
+			BoxPressed = C.clicks == 1
+			BoxX = (double)C.mouse_x
+			BoxY = (double)C.mouse_y + scrolled_by
+			BoxBefore.clear
+			bool Keep = gui.ctrl_held || gui.shift_held
+			for i in Picked.length {
+				BoxBefore.add Keep && Picked[i]
+			}
+			if !Keep {
+				pick_none
+			}
 		} else if Kind == BUTTON {
 			do_button Action
 		} else if Kind == PLAY {

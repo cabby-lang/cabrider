@@ -110,6 +110,35 @@ run_in "$D" "right 1 500 500; key end; key enter; wait 50; $(shot themed)"
 grep -q '^icons theme$' "$HOME/.config/cabrider/settings" || fail "Icons from the theme: kept in its settings"
 ok "Icons from the theme: chosen in the folder's menu, and kept"
 
+# a box dragged out over the files: what it touches picked (a.txt and b.txt
+# of four), and Delete takes them
+B=$HOME/Box
+mkdir -p "$B"
+for F in a b c d; do echo "$F" >"$B/$F.txt"; done
+run_in "$B" "press 1 200 400; drag 1 300 200; drag 1 400 100; $(shot box) release 1 400 100; key delete; wait 50"
+[ -f "$TRASH/a.txt" ] && [ -f "$TRASH/b.txt" ] && [ -f "$B/c.txt" ] && [ -f "$B/d.txt" ] || fail "a box over a.txt and b.txt: both picked, and to the trash ($(ls "$B"))"
+ok "a box dragged out over the files picks what it touches"
+
+# Open with: the program that opens its kind (the first that says it opens
+# text/plain, as none's chosen: Another Editor), Another program… for those
+# that say they do, the one chosen kept for that kind, and Enter's
+APPS=$HOME/.local/share/applications
+mkdir -p "$APPS"
+for Id in fakeviewer:Fake\ Viewer another:Another\ Editor; do
+	Name=${Id#*:}
+	Id=${Id%%:*}
+	printf '#!/bin/sh\necho "%s $1" >>"%s/opened"\n' "$Id" "$WORK" >"$WORK/bin-$Id"
+	chmod +x "$WORK/bin-$Id"
+	printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %%f\nMimeType=text/plain;\n' "$Name" "$WORK/bin-$Id" >"$APPS/$Id.desktop"
+done
+printf '[Desktop Entry]\nType=Application\nName=Drawing\nExec=true %%f\nMimeType=image/png;\n' >"$APPS/drawing.desktop"
+run_in "$B" "right 1 155 126; wait 50; $(shot open-with) key down; key down; key enter; wait 50; $(shot other-programs) key down; key enter; pause 500;"
+grep -q "fakeviewer $B/c.txt" "$WORK/opened" 2>/dev/null || fail "Another program…, Fake Viewer: c.txt opened with it ($(cat "$WORK/opened" 2>/dev/null))"
+grep -q '^open text/plain fakeviewer.desktop$' "$HOME/.config/cabrider/settings" || fail "Fake Viewer kept for text/plain"
+run_in "$B" "press 1 318 126; key enter; pause 500;"
+grep -q "fakeviewer $B/d.txt" "$WORK/opened" || fail "Enter: d.txt opened with the program chosen for its kind ($(cat "$WORK/opened"))"
+ok "Open with: the program for its kind first, Another program… lists those that say they open it, and the one chosen is kept"
+
 # ---- 3. with Cabpatch
 if ! command -v cabpatch >/dev/null; then
 	echo "(no cabpatch: not run in it)"
