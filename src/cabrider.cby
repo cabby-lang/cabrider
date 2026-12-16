@@ -40,7 +40,6 @@ use local icons
 use mime
 
 const int TOP = 52           // the path bar's height
-const int GAP = 8            // between cards: where the desktop shows
 const int SIDE = 56          // the places' width
 const int PREVIEW = 232      // the preview's width
 const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
@@ -320,6 +319,10 @@ object rider : gui.window {
 		set_title "CabRider"
 		set_size 1000, 700
 		set_background "transparent"
+		// (the look's cards apart: the desktop round them; one window: edge to edge)
+		if !look.cards {
+			set_margin 0
+		}
 		C = add_canvas 0, 0
 		C.on_draw draw
 		C.on_click clicked
@@ -950,8 +953,8 @@ object rider : gui.window {
 	void open_menu_by_keys {
 		Renaming = -1
 		int I = picked_count > 0 && Cursor < (int)Shown.length && Picked[Cursor] ? Cursor : -1
-		double X = (double)(SIDE + GAP) + 40.0
-		double Y = (double)(TOP + GAP) + 40.0
+		double X = (double)(SIDE + look.gap_px) + 40.0
+		double Y = (double)(TOP + look.gap_px) + 40.0
 		for Z in Zones {
 			if Z.Kind == ITEM && Z.Index == I {
 				X = Z.X + Z.Width / 2.0
@@ -1501,31 +1504,31 @@ object rider : gui.window {
 	}
 
 	double files_width {
-		double W = (double)C.width - (double)(SIDE + GAP)
+		double W = (double)C.width - (double)(SIDE + look.gap_px)
 		if wide {
-			W -= (double)(PREVIEW + GAP)
+			W -= (double)(PREVIEW + look.gap_px)
 		}
 		return W
 	}
 
 	double files_height {
-		return (double)C.height - (double)(TOP + GAP)
+		return (double)C.height - (double)(TOP + look.gap_px)
 	}
 
 	int columns {
 		if searching {
 			return 1
 		}
-		int N = ((int)files_width - 2 * PAD + GAP) / (TILE_WIDTH + GAP)
+		int N = ((int)files_width - 2 * PAD + look.gap_px) / (TILE_WIDTH + look.gap_px)
 		return N < 1 ? 1 : N
 	}
 
 	int row_height {
-		return searching ? ROW : TILE_HEIGHT + GAP
+		return searching ? ROW : TILE_HEIGHT + look.gap_px
 	}
 
 	int rows_shown {
-		int N = ((int)files_height - 2 * PAD + GAP) / row_height
+		int N = ((int)files_height - 2 * PAD + look.gap_px) / row_height
 		return N < 1 ? 1 : N
 	}
 
@@ -1566,7 +1569,7 @@ object rider : gui.window {
 
 	void draw {
 		Zones.clear
-		C.fill_with "transparent"
+		C.fill_with look.window_fill
 		draw_path_bar
 		draw_places
 		draw_files
@@ -1598,8 +1601,8 @@ object rider : gui.window {
 	// where a thing's tile (or a search's row) is, counted as if nothing
 	// were scrolled: X, Y, W, H
 	void place_of int I, double &X, double &Y, double &W, double &H {
-		double X0 = (double)(SIDE + GAP)
-		double Y0 = (double)(TOP + GAP)
+		double X0 = (double)(SIDE + look.gap_px)
+		double Y0 = (double)(TOP + look.gap_px)
 		if searching {
 			X = X0 + 8.0
 			Y = Y0 + 8.0 + (double)(ROW * I)
@@ -1608,9 +1611,9 @@ object rider : gui.window {
 			return
 		}
 		int Cols = columns
-		double TileW = (files_width - 2.0 * (double)PAD - (double)(GAP * (Cols - 1))) / (double)Cols
-		X = X0 + (double)PAD + (TileW + (double)GAP) * (double)(I % Cols)
-		Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + GAP) * (I / Cols))
+		double TileW = (files_width - 2.0 * (double)PAD - (double)(look.gap_px * (Cols - 1))) / (double)Cols
+		X = X0 + (double)PAD + (TileW + (double)look.gap_px) * (double)(I % Cols)
+		Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + look.gap_px) * (I / Cols))
 		W = TileW
 		H = (double)TILE_HEIGHT
 	}
@@ -1618,7 +1621,7 @@ object rider : gui.window {
 	// the box's corner moved to a point of the window (scrolled, near the
 	// files' top or foot): what it touches picked, with what was before
 	void box_to double Mx, double My {
-		double Top = (double)(TOP + GAP)
+		double Top = (double)(TOP + look.gap_px)
 		double Foot = (double)C.height
 		if My > Foot - 24.0 {
 			scroll_by 1
@@ -1647,7 +1650,7 @@ object rider : gui.window {
 	}
 
 	void draw_box {
-		double Y0 = (double)(TOP + GAP)
+		double Y0 = (double)(TOP + look.gap_px)
 		double X = BoxX < BoxToX ? BoxX : BoxToX
 		double Y = (BoxY < BoxToY ? BoxY : BoxToY) - scrolled_by
 		double W = BoxX < BoxToX ? BoxToX - BoxX : BoxX - BoxToX
@@ -1663,7 +1666,7 @@ object rider : gui.window {
 		if W < 1.0 || H < 1.0 {
 			return
 		}
-		C.set_color "#89b4fa26"
+		C.set_color "@accent/15"
 		C.fill_rectangle X, Y, W, H
 		C.set_color ACCENT
 		C.set_line_width 1.0
@@ -1773,12 +1776,12 @@ object rider : gui.window {
 			double Width = C.text_width(All[i].Label) + 20.0
 			if Last || lit(CRUMB, (int)i) {
 				C.set_color BORDER
-				C.fill_round_rectangle X, 12.0, Width, 28.0, CONTROL_RADIUS
+				C.fill_round_rectangle X, 12.0, Width, 28.0, look.control_radius
 			}
 			if lit_drop CRUMB, (int)i {
 				C.set_color ACCENT
 				C.set_line_width 2.0
-				C.round_rectangle X + 1.0, 13.0, Width - 2.0, 26.0, CONTROL_RADIUS
+				C.round_rectangle X + 1.0, 13.0, Width - 2.0, 26.0, look.control_radius
 				C.set_line_width 1.0
 			}
 			C.set_color Last ? TEXT : SUBTEXT
@@ -1795,11 +1798,11 @@ object rider : gui.window {
 		// the box
 		double BoxW = W - 8.0 - BoxX
 		C.set_color FIELD
-		C.fill_round_rectangle BoxX, 9.0, BoxW, 34.0, CONTROL_RADIUS
+		C.fill_round_rectangle BoxX, 9.0, BoxW, 34.0, look.control_radius
 		if searching {
 			C.set_color ACCENT
 			C.set_line_width 1.0
-			C.round_rectangle BoxX + 0.5, 9.5, BoxW - 1.0, 33.0, CONTROL_RADIUS
+			C.round_rectangle BoxX + 0.5, 9.5, BoxW - 1.0, 33.0, look.control_radius
 		}
 		look.icon C, "search", BoxX + 12.0, 18.0, 16.0, SUBTEXT
 		C.set_font "Sans 13"
@@ -1823,7 +1826,7 @@ object rider : gui.window {
 	void draw_arrow double X, const str &Icon, int Kind, bool Can {
 		if Can && lit(Kind, 0) {
 			C.set_color BORDER
-			C.fill_round_rectangle X, 10.0, 32.0, 32.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, 10.0, 32.0, 32.0, look.control_radius
 		}
 		look.icon C, Icon, X + 7.0, 17.0, 18.0, Can ? TEXT : FAINT
 		add_zone X, 10.0, 32.0, 32.0, Kind, 0, ""
@@ -1845,7 +1848,7 @@ object rider : gui.window {
 	}
 
 	void draw_places {
-		double Y0 = (double)(TOP + GAP)
+		double Y0 = (double)(TOP + look.gap_px)
 		double H = (double)C.height - Y0
 		str CardEdge = edge
 		look.card_edged C, 0.0, Y0, (double)SIDE, H, CardEdge
@@ -1888,8 +1891,8 @@ object rider : gui.window {
 	}
 
 	void draw_files {
-		double X0 = (double)(SIDE + GAP)
-		double Y0 = (double)(TOP + GAP)
+		double X0 = (double)(SIDE + look.gap_px)
+		double Y0 = (double)(TOP + look.gap_px)
 		double W = files_width
 		double H = files_height
 		str Edge = edge
@@ -1910,7 +1913,7 @@ object rider : gui.window {
 			return
 		}
 		int Cols = columns
-		double TileW = (W - 2.0 * (double)PAD - (double)(GAP * (Cols - 1))) / (double)Cols
+		double TileW = (W - 2.0 * (double)PAD - (double)(look.gap_px * (Cols - 1))) / (double)Cols
 		int First = Scroll * Cols
 		int Last = First + rows_shown * Cols
 		for i in Shown.length {
@@ -1920,8 +1923,8 @@ object rider : gui.window {
 			}
 			int Col = (I - First) % Cols
 			int Row = (I - First) / Cols
-			double X = X0 + (double)PAD + (TileW + (double)GAP) * (double)Col
-			double Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + GAP) * Row)
+			double X = X0 + (double)PAD + (TileW + (double)look.gap_px) * (double)Col
+			double Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + look.gap_px) * Row)
 			draw_tile I, X, Y, TileW
 		}
 		draw_scroll_bar X0 + W - 6.0, Y0 + (double)PAD, H - 2.0 * (double)PAD
@@ -2057,7 +2060,7 @@ object rider : gui.window {
 
 	void draw_preview {
 		double X0 = (double)C.width - (double)PREVIEW
-		double Y0 = (double)(TOP + GAP)
+		double Y0 = (double)(TOP + look.gap_px)
 		double H = (double)C.height - Y0
 		str CardEdge = edge
 		look.card_edged C, X0, Y0, (double)PREVIEW, H, CardEdge
@@ -2075,7 +2078,7 @@ object rider : gui.window {
 			}
 			int Files = (int)Shown.length - Folders
 			C.set_color FIELD
-			C.fill_round_rectangle X, Y, W, 96.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, Y, W, 96.0, look.control_radius
 			str Special = ""
 			for P in Places {
 				if P.Path == Here {
@@ -2140,12 +2143,12 @@ object rider : gui.window {
 		double At = Y
 		if !Folder && gui.is_picture(Path) {
 			C.set_color FIELD
-			C.fill_round_rectangle X, At, W, 150.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.image_fitted X + 4.0, At + 4.0, W - 8.0, 142.0, Path
 			At += 162.0
 		} else if !Folder && playable(Name) {
 			C.set_color FIELD
-			C.fill_round_rectangle X, At, W, 56.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, At, W, 56.0, look.control_radius
 			bool Playing = TrackPath == Path && Track.playing
 			// how far it's played
 			if TrackPath == Path {
@@ -2175,7 +2178,7 @@ object rider : gui.window {
 			At += 56.0
 		} else if !Folder && readable(Name) && Shown[I].Size < 1000000 {
 			C.set_color FIELD
-			C.fill_round_rectangle X, At, W, 150.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.set_font "Mono 10"
 			C.set_color SUBTEXT
 			double LineY = At + 8.0
@@ -2190,7 +2193,7 @@ object rider : gui.window {
 			At += 162.0
 		} else {
 			C.set_color FIELD
-			C.fill_round_rectangle X, At, W, 96.0, CONTROL_RADIUS
+			C.fill_round_rectangle X, At, W, 96.0, look.control_radius
 			draw_icon_of I, X + W / 2.0 - 24.0, At + 24.0, 48.0
 			At += 108.0
 		}
@@ -2324,7 +2327,7 @@ object rider : gui.window {
 			X0 = (double)C.width - (double)PREVIEW + 12.0
 			Y0 = (double)C.height - 12.0 - H
 			C.set_color FIELD
-			C.fill_round_rectangle X0, Y0, W, H, CONTROL_RADIUS
+			C.fill_round_rectangle X0, Y0, W, H, look.control_radius
 		} else {
 			// (no preview: only what's worth saying, floating over the files)
 			if picked_count == 0 && Held.length == 0 && Note.length == 0 {
@@ -2454,7 +2457,7 @@ object rider : gui.window {
 			bool On = i == MenuLit && MenuCan[i]
 			if On {
 				C.set_color TRACK
-				C.fill_round_rectangle X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW, CONTROL_RADIUS
+				C.fill_round_rectangle X + 6.0, Ry, (double)MENU_WIDTH - 12.0, (double)MENU_ROW, look.control_radius
 			}
 			double Tx = X + 14.0
 			if MenuActions[i].starts_with "app " {
@@ -2504,11 +2507,11 @@ object rider : gui.window {
 	void draw_drives {
 		double W = 340.0
 		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 50.0 + 12.0
-		double X0 = (double)(SIDE + GAP + 4)
+		double X0 = (double)(SIDE + look.gap_px + 4)
 		double Y0 = (double)C.height - 8.0 - H
 		// its shadow, then the card
 		C.set_color "#00000040"
-		C.fill_round_rectangle X0 + 2.0, Y0 + 8.0, W, H, CARD_RADIUS + 4.0
+		C.fill_round_rectangle X0 + 2.0, Y0 + 8.0, W, H, look.card_radius + 4.0
 		str CardEdge = edge
 		look.card_edged C, X0, Y0, W, H, CardEdge
 		add_zone X0, Y0, W, H, POPUP, 0, ""
@@ -2553,7 +2556,7 @@ object rider : gui.window {
 		// an address to connect to
 		Y += 6.0
 		C.set_color FIELD
-		C.fill_round_rectangle X, Y, W - 24.0, 40.0, CONTROL_RADIUS
+		C.fill_round_rectangle X, Y, W - 24.0, 40.0, look.control_radius
 		C.set_font "Sans 13"
 		if Address.length > 0 {
 			C.set_color TEXT

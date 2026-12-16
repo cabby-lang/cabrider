@@ -75,6 +75,14 @@ drives card and press Enter; it's kept there for next time. A drive that
 needs a password connects if the password is in your keyring; asking for
 one is still to come.
 
+## Its look
+
+It's drawn with the desktop's look (Cabby's, `~/.config/cabby/look`, which
+Cabpatch writes): in Cabpatch's Cabby style, cards apart and round, the
+desktop showing between them; in its minimal style, one window, square and
+plain. A change to the look (in Cabsettings, or `cabpatch.look` in
+config.cby) shows within a couple of seconds.
+
 ## Building it
 
 ```sh
@@ -83,7 +91,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.91.0 or newer. For Cabpatch to tile it with no border,
+It needs Cabby 1.93.0 or newer. For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby
