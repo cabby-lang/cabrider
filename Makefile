@@ -7,7 +7,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.83.0 or newer (see-through windows, double clicks, the wheel).
+# Needs Cabby 1.93.0 or newer (the look; see-through windows, double clicks, the wheel).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
