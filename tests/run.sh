@@ -53,6 +53,40 @@ run "$(shot lessons) press 1 644 238; $(shot picked) key delete; wait 50; $(shot
 [ -f "$TRASH/warmups.txt" ] && [ ! -f "$L/warmups.txt" ] || fail "Delete: to the trash"
 ok "a file picked, and Delete: to the trash"
 
+# zoom: Ctrl+plus twice (bigger tiles, kept), then Ctrl+0, as they were
+run "key ctrl+=; key ctrl+=; wait 50; $(shot zoomed)"
+grep -q "^zoom 150$" "$HOME/.config/cabrider/settings" || fail "Ctrl+plus twice: zoom 150, kept: $(cat "$HOME/.config/cabrider/settings" 2>/dev/null)"
+run "key ctrl+-; key ctrl+0; wait 50"
+grep -q "^zoom 100$" "$HOME/.config/cabrider/settings" || fail "Ctrl+0: as they were: $(cat "$HOME/.config/cabrider/settings" 2>/dev/null)"
+ok "zoom: Ctrl+plus, kept for next time, and Ctrl+0"
+
+# a network drive that asks for a name and password (a pretend gio): it
+# says so, they're asked for, and given to gio as it asks (SMB: the name,
+# the domain as it is, the password), the password nowhere else
+mkdir -p "$WORK/gio"
+cat >"$WORK/gio/gio" <<'GIO'
+#!/bin/sh
+case "$1 $2" in
+"mount -l") exit 0 ;;
+"info "*) echo "local path: $HOME/Music"; exit 0 ;;
+esac
+read -r User; read -r Domain; read -r Password
+if [ "$User" = tom ] && [ -z "$Domain" ] && [ "$Password" = sesame ]; then
+	echo "mounted $2" >>"$GIO_LOG"
+	exit 0
+fi
+echo "gio: $2: Failed to mount Windows share: Permission denied" >&2
+exit 2
+GIO
+chmod +x "$WORK/gio/gio"
+export GIO_LOG=$WORK/gio.log
+mkdir -p "$HOME/.local/share/cabrider"
+printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
+PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 600; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
+grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio: $(cat "$GIO_LOG" 2>/dev/null) $(cat "$WORK/log")"
+! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
+ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
+
 run "press 1 644 126; key ctrl+c; double 1 481 126; key ctrl+v; wait 50; $(shot copied)"
 [ -f "$L/Scales/chord-chart.png" ] && [ -f "$L/chord-chart.png" ] || fail "Ctrl+C, a folder opened, Ctrl+V: a copy"
 ok "Ctrl+C, a double click into a folder, Ctrl+V: a copy there"

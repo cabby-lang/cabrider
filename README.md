@@ -72,8 +72,15 @@ Network drives are connected with GIO (`gio mount`), as GNOME's file
 managers do it, so a drive connected in one is connected in the others.
 Type an address (`smb://nas/Shared`, `sftp://me@server/home`) into the
 drives card and press Enter; it's kept there for next time. A drive that
-needs a password connects if the password is in your keyring; asking for
-one is still to come.
+asks who you are gets a Name and a Password field (Tab between them,
+Enter connects): they're given to gio as it asks for them, and the
+password is kept nowhere (your keyring's is used if it has one). When a
+drive can't be reached, the card says why, in gio's words. It needs gio
+and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB).
+
+**Zoom:** Ctrl and the mouse wheel, or Ctrl+plus and Ctrl+minus, make the
+tiles and their icons bigger or smaller (75% to 250%); Ctrl+0 puts them
+back. It's kept for next time.
 
 ## Its look
 
@@ -100,5 +107,4 @@ cabpatch.rule "cabrider", "borderless"
 
 ## Still to come
 
-Renaming and new folders, dragging, asking for a network drive's
-password, thumbnails in the grid, and a waveform for sounds.
+Renaming and new folders, dragging, thumbnails in the grid, and a waveform for sounds.

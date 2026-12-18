@@ -45,8 +45,6 @@ const int PREVIEW = 232      // the preview's width
 const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
 const int MENU_ROW = 30      // a line of the right click's menu
 const int MENU_WIDTH = 300
-const int TILE_HEIGHT = 104
-const int TILE_WIDTH = 140   // the narrowest a tile gets
 const int ROW = 58           // a thing found by a search: 56, and 2 between
 const int PAD = 14           // inside the files' card
 const int WIDE_ENOUGH = 760  // narrower than this, and there's no preview
@@ -66,6 +64,7 @@ const int PLAY = 11
 const int POPUP = 12
 const int FILES = 13
 const int MENU_ITEM = 14
+const int LOGIN_FIELD = 15   // the drive's name or password field (1, 2)
 
 // a part of the window that does something: where it is, and what it is
 struct zone {
@@ -253,6 +252,7 @@ object rider : gui.window {
 	int Cursor               // the one the keys move
 	int Anchor               // where a Shift-click's run starts
 	int Scroll               // rows scrolled down
+	double Zoom              // the tiles' size: 1.0 as they are, 0.75 to 2.5 (kept: "zoom 125")
 	bool Hidden              // names starting "." shown
 	long Seen                // when Here last changed, as last read
 	str Typed                // what's being searched for
@@ -269,6 +269,12 @@ object rider : gui.window {
 	list drive Drives
 	str Address              // typed into the drives card
 	str DriveNote
+	bool AskLogin            // the drive asked for a name and password: fields for them
+	int LoginField           // what's typed into: 0 the address, 1 the name, 2 the password
+	str LoginUser
+	str LoginPassword        // (sent only to gio's input, as it asks; never kept or logged)
+	str GioSaid              // gio's last complaint (its error output)
+	str LoginFor             // the address that asked for them
 	process Gio
 	str Connecting           // the address gio is connecting to
 	sound.track Track
@@ -318,6 +324,8 @@ object rider : gui.window {
 	void build {
 		set_title "CabRider"
 		set_size 1000, 700
+		str Kept = setting "zoom"
+		Zoom = Kept.is_int && Kept.to_int >= 75 && Kept.to_int <= 250 ? (double)Kept.to_int / 100.0 : 1.0
 		set_background "transparent"
 		// (the look's cards apart: the desktop round them; one window: edge to edge)
 		if !look.cards {
@@ -1370,6 +1378,10 @@ object rider : gui.window {
 		DrivesOpen = true
 		Address = ""
 		DriveNote = ""
+		AskLogin = false
+		LoginField = 0
+		LoginUser = ""
+		LoginPassword = ""
 		Drives = drives.kept
 		if !Gio.is_running {
 			Connecting = ""
@@ -1383,6 +1395,9 @@ object rider : gui.window {
 			if Line.starts_with "local path: " {
 				str Path = Line[12 to]
 				go Path, true
+			} else if Line.trim.length > 0 && !Connecting.starts_with("info ") {
+				// (what gio says went wrong, its error output with this: its prompts too)
+				GioSaid = Line.trim
 			}
 			return
 		}
@@ -1407,6 +1422,12 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	// the drive asks for who you are: gio's words for it
+	bool asks_login const str &Said const {
+		str L = Said.lower
+		return L.contains("password") || L.contains("authenti") || L.contains("permission denied") || L.contains("user [") || L.contains("login")
+	}
+
 	// gio has finished: connecting, so now to find where it is; finding
 	// where it is, so done
 	void gio_done {
@@ -1421,12 +1442,33 @@ object rider : gui.window {
 			return
 		}
 		str A = Connecting.copy
+		LoginPassword = ""
 		if Status != 0 {
-			DriveNote = "Couldn't connect"
+			if Status == 127 {
+				DriveNote = "gio isn't installed (gvfs)"
+			} else if asks_login GioSaid {
+				DriveNote = AskLogin ? "That name or password didn't work" : "It asks for a name and password"
+				AskLogin = true
+				LoginFor = A.copy
+				LoginField = LoginUser.length == 0 ? 1 : 2
+			} else {
+				// (gio's own words, after its "gio: smb://...: ")
+				str Why = GioSaid.copy
+				long Colon = Why.find ": "
+				while Colon >= 0 && Why[0 to Colon].contains("://") {
+					Why = Why[Colon + 2 to]
+					Colon = Why.find ": "
+				}
+				if Why.starts_with "gio: " {
+					Why = Why[5 to]
+				}
+				DriveNote = Why.length > 0 ? Why : "Couldn't connect"
+			}
 			Connecting = ""
 			C.redraw
 			return
 		}
+		AskLogin = false
 		drives.keep A
 		DrivesOpen = false
 		Connecting = "info " + A
@@ -1439,8 +1481,32 @@ object rider : gui.window {
 		}
 		Connecting = drives.plain To
 		DriveNote = "Connecting…"
-		// (with nothing to read: a drive that asks for a password fails, not waits)
-		Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>/dev/null"
+		GioSaid = ""
+		if !AskLogin {
+			// (with nothing to read: a drive that asks for a password fails,
+			// not waits, and says so; then its name and password are asked for)
+			Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>&1"
+			C.redraw
+			return
+		}
+		// with a name and password: answered as gio asks for them. SMB asks
+		// the name, the domain (its own, as it is) and the password; SFTP and
+		// the rest the password, the name being in the address
+		str Where = Connecting.copy
+		bool Smb = Where.starts_with "smb://"
+		long Scheme = Where.find "://"
+		if !Smb && Scheme > 0 && LoginUser.length > 0 && !Where[Scheme + 3 to].contains("@") {
+			Where = Where[0 to Scheme + 2] + LoginUser + "@" + Where[Scheme + 3 to]
+		}
+		Gio.start "gio mount '" + Where.replace("'", "") + "' 2>&1"
+		if Smb {
+			str User = LoginUser.copy
+			Gio.send User
+			Gio.send ""
+		}
+		str Password = LoginPassword.copy
+		Gio.send Password
+		Gio.end_input
 		C.redraw
 	}
 
@@ -1519,12 +1585,12 @@ object rider : gui.window {
 		if searching {
 			return 1
 		}
-		int N = ((int)files_width - 2 * PAD + look.gap_px) / (TILE_WIDTH + look.gap_px)
+		int N = ((int)files_width - 2 * PAD + look.gap_px) / (tile_width + look.gap_px)
 		return N < 1 ? 1 : N
 	}
 
 	int row_height {
-		return searching ? ROW : TILE_HEIGHT + look.gap_px
+		return searching ? ROW : tile_height + look.gap_px
 	}
 
 	int rows_shown {
@@ -1613,9 +1679,9 @@ object rider : gui.window {
 		int Cols = columns
 		double TileW = (files_width - 2.0 * (double)PAD - (double)(look.gap_px * (Cols - 1))) / (double)Cols
 		X = X0 + (double)PAD + (TileW + (double)look.gap_px) * (double)(I % Cols)
-		Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + look.gap_px) * (I / Cols))
+		Y = Y0 + (double)PAD + (double)((tile_height + look.gap_px) * (I / Cols))
 		W = TileW
-		H = (double)TILE_HEIGHT
+		H = (double)tile_height
 	}
 
 	// the box's corner moved to a point of the window (scrolled, near the
@@ -1924,7 +1990,7 @@ object rider : gui.window {
 			int Col = (I - First) % Cols
 			int Row = (I - First) / Cols
 			double X = X0 + (double)PAD + (TileW + (double)look.gap_px) * (double)Col
-			double Y = Y0 + (double)PAD + (double)((TILE_HEIGHT + look.gap_px) * Row)
+			double Y = Y0 + (double)PAD + (double)((tile_height + look.gap_px) * Row)
 			draw_tile I, X, Y, TileW
 		}
 		draw_scroll_bar X0 + W - 6.0, Y0 + (double)PAD, H - 2.0 * (double)PAD
@@ -1933,6 +1999,47 @@ object rider : gui.window {
 	// a thing's tile: its icon and name, in a box just round them (not the
 	// whole of its room), so there's room between tiles to press, and
 	// drag a box out from, or between, and a drop lands where it looks
+	// ---- zoom: the tiles and their icons bigger or smaller (Ctrl+wheel,
+	// Ctrl+plus, Ctrl+minus; Ctrl+0 as they were), kept for next time
+
+	list double zooms {
+		list double Out = {0.75, 1.0, 1.25, 1.5, 2.0, 2.5}
+		return Out
+	}
+
+	double icon_size {
+		return 44.0 * Zoom
+	}
+
+	int tile_height {
+		return (int)icon_size + 60
+	}
+
+	int tile_width {
+		int W = (int)(140.0 * Zoom)
+		return W < 120 ? 120 : W
+	}
+
+	// a step bigger (1) or smaller (-1); 0: as they were
+	void zoom_by int Step {
+		list double Z = zooms
+		int At = 1
+		for i in Z.length {
+			if Z[i] <= Zoom + 0.01 {
+				At = (int)i
+			}
+		}
+		At = Step == 0 ? 1 : At + Step
+		At = At < 0 ? 0 : (At >= (int)Z.length ? (int)Z.length - 1 : At)
+		if Z[At] == Zoom {
+			return
+		}
+		Zoom = Z[At]
+		Scroll = 0
+		keep_setting "zoom", ((int)(Zoom * 100.0 + 0.5)).text
+		C.redraw
+	}
+
 	void draw_tile int I, double X, double Y, double W {
 		C.set_font "Sans 12"
 		str Name = look.fitted C, Shown[I].Name, W - 16.0
@@ -1943,7 +2050,7 @@ object rider : gui.window {
 		}
 		double Bx = X + (W - Bw) / 2.0
 		double By = Y + 4.0
-		double Bh = (double)TILE_HEIGHT - 8.0
+		double Bh = (double)tile_height - 8.0
 		bool On = Picked[I]
 		if On || lit(ITEM, I) {
 			C.set_color BORDER
@@ -1956,14 +2063,15 @@ object rider : gui.window {
 		}
 		bool Folder = Shown[I].Folder
 		str File = theme_icon I
+		double Icon = icon_size
 		if File.length > 0 {
-			C.image_fitted X + W / 2.0 - 22.0, Y + 14.0, 44.0, 44.0, File
+			C.image_fitted X + W / 2.0 - Icon / 2.0, Y + 14.0, Icon, Icon, File
 		} else {
-			str Icon = Folder ? "folder" : listing.kind(Shown[I].Name)
-			double Scale = 36.0 / 24.0
+			str Kind = Folder ? "folder" : listing.kind(Shown[I].Name)
+			double Scale = Icon * 36.0 / 44.0 / 24.0
 			C.set_color Folder ? ACCENT : TEXT
 			C.set_line_width 1.5 * Scale
-			C.path X + W / 2.0 - 18.0, Y + 22.0, Scale, look.icon_path(Icon)
+			C.path X + W / 2.0 - 12.0 * Scale, Y + 14.0 + (Icon - 24.0 * Scale) / 2.0, Scale, look.icon_path(Kind)
 		}
 		// (lit where dragged things would go)
 		if lit_drop ITEM, I {
@@ -1973,11 +2081,11 @@ object rider : gui.window {
 			C.set_line_width 1.0
 		}
 		if Renaming == I {
-			draw_rename Bx + 4.0, Y + 64.0, Bw - 8.0
+			draw_rename Bx + 4.0, Y + Icon + 20.0, Bw - 8.0
 		} else {
 			C.set_font "Sans 12"
 			C.set_color TEXT
-			look.write_centered C, X + W / 2.0, Y + 68.0, Name
+			look.write_centered C, X + W / 2.0, Y + Icon + 24.0, Name
 		}
 		add_zone Bx, By, Bw, Bh, ITEM, I, ""
 	}
@@ -2506,7 +2614,7 @@ object rider : gui.window {
 	// the network drives: a card floating over the rest, by their icon
 	void draw_drives {
 		double W = 340.0
-		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 50.0 + 12.0
+		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 50.0 + 12.0 + (AskLogin ? 92.0 : 0.0)
 		double X0 = (double)(SIDE + look.gap_px + 4)
 		double Y0 = (double)C.height - 8.0 - H
 		// its shadow, then the card
@@ -2523,7 +2631,9 @@ object rider : gui.window {
 		if DriveNote.length > 0 {
 			C.set_font "Sans 12"
 			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
-			C.write X0 + W - 18.0 - C.text_width(DriveNote), Y + 5.0, DriveNote
+			// (beside the title, as much as fits)
+			str Fits = look.fitted C, DriveNote, W - 160.0
+			C.write X0 + W - 18.0 - C.text_width(Fits), Y + 5.0, Fits
 		}
 		Y += 30.0
 		if Drives.length == 0 {
@@ -2562,12 +2672,40 @@ object rider : gui.window {
 			C.set_color TEXT
 			str Text = look.fitted C, Address, W - 60.0
 			C.write X + 12.0, Y + 11.0, Text
-			C.fill_rectangle X + 13.0 + C.text_width(Text), Y + 10.0, 2, 20
+			if LoginField == 0 {
+				C.fill_rectangle X + 13.0 + C.text_width(Text), Y + 10.0, 2, 20
+			}
 		} else {
 			C.set_color SUBTEXT
 			C.write X + 12.0, Y + 11.0, "smb://, sftp:// or nfs:// address"
 		}
 		add_zone X, Y, W - 24.0, 40.0, ADDRESS, 0, ""
+		if !AskLogin {
+			return
+		}
+		// the name and password it asks for (Tab between them, Enter connects)
+		for F in 2 {
+			Y += 46.0
+			int Which = (int)F + 1
+			C.set_color FIELD
+			C.fill_round_rectangle X, Y, W - 24.0, 40.0, look.control_radius
+			if Which == LoginField {
+				C.set_color ACCENT
+				C.set_line_width 1.0
+				C.round_rectangle X + 0.5, Y + 0.5, W - 25.0, 39.0, look.control_radius
+			}
+			str Value = Which == 1 ? LoginUser.copy : "•".repeat(LoginPassword.length)
+			C.set_font "Sans 13"
+			if Value.length > 0 {
+				C.set_color TEXT
+				C.write X + 12.0, Y + 11.0, Value
+			} else {
+				C.set_color SUBTEXT
+				C.write X + 12.0, Y + 11.0, Which == 1 ? "Name" : "Password"
+			}
+			add_zone X, Y, W - 24.0, 40.0, LOGIN_FIELD, Which, ""
+			C.part "entry", Which == 1 ? "Name" : "Password", X, Y, W - 24.0, 40.0
+		}
 	}
 
 	// ---- the mouse
@@ -2648,6 +2786,10 @@ object rider : gui.window {
 
 	void wheeled {
 		double Steps = C.wheel_steps
+		if gui.ctrl_held && !MenuOpen && !searching {
+			zoom_by Steps > 0.0 ? 1 : -1
+			return
+		}
 		if MenuOpen {
 			menu_scroll Steps > 0.0 ? -1 : 1
 			C.redraw
@@ -2706,12 +2848,17 @@ object rider : gui.window {
 			PressY = C.mouse_y
 		}
 		// the drives card closes when anything but it is clicked
-		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS
+		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS || Kind == LOGIN_FIELD
 		if DrivesOpen && !InDrives {
 			DrivesOpen = false
 			if Kind == NETWORK {
 				return
 			}
+		}
+		if Kind == ADDRESS {
+			LoginField = 0
+		} else if Kind == LOGIN_FIELD {
+			LoginField = Index
 		}
 		if Kind == BACK {
 			go_back
@@ -2848,6 +2995,12 @@ object rider : gui.window {
 			}
 		} else if K == "ctrl+a" {
 			pick_all
+		} else if K == "ctrl+=" || K == "ctrl+plus" || K == "ctrl++" || K == "ctrl+shift+=" {
+			zoom_by 1
+		} else if K == "ctrl+-" || K == "ctrl+minus" {
+			zoom_by -1
+		} else if K == "ctrl+0" {
+			zoom_by 0
 		} else if K == "ctrl+c" {
 			hold false
 		} else if K == "ctrl+x" {
@@ -2871,13 +3024,33 @@ object rider : gui.window {
 	void typed_in_drives const str &K {
 		if K == "escape" {
 			DrivesOpen = false
+			LoginPassword = ""
+		} else if K == "tab" && AskLogin {
+			LoginField = (LoginField + 1) % 3
 		} else if K == "enter" {
-			str To = Address.copy
+			if AskLogin && LoginField == 1 {
+				LoginField = 2
+				return
+			}
+			// (the address typed; or, with none, the drive that asked)
+			str To = Address.length == 0 && AskLogin ? LoginFor.copy : Address.copy
 			connect To
 		} else if K == "backspace" {
-			Address = without_last Address
+			if LoginField == 1 {
+				LoginUser = without_last LoginUser
+			} else if LoginField == 2 {
+				LoginPassword = without_last LoginPassword
+			} else {
+				Address = without_last Address
+			}
 		} else if is_letter K {
-			Address = Address + K
+			if LoginField == 1 {
+				LoginUser = LoginUser + K
+			} else if LoginField == 2 {
+				LoginPassword = LoginPassword + K
+			} else {
+				Address = Address + K
+			}
 		}
 	}
 
