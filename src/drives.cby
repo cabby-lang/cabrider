@@ -5,6 +5,7 @@
 
 use files
 use directories
+use shell
 use local listing
 
 struct drive {
@@ -97,4 +98,109 @@ str drives.mounted_address const str &Line {
 bool drives.is_address const str &Text {
 	long At = Text.find "://"
 	return At > 0 && At + 3 < Text.length
+}
+
+// ---- the system's own network drives: in /etc/fstab (NFS, SMB, SSHFS,
+// WebDAV), and those mounted now (/proc/mounts), each by where it's
+// mounted: a folder, not an address. One with "user" (or "users") in its
+// fstab line can be mounted by you (mount FOLDER); the rest, by the system.
+
+// a network file system's type
+bool drives.is_network_type const str &Type {
+	list str Network = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "sshfs", "davfs", "fuse.rclone", "9p", "afs", "ceph", "glusterfs"}
+	return Network.contains Type
+}
+
+// fstab's and mounts' spaces, written \040
+str drives.unescaped const str &Field {
+	str Spaced = Field.replace "\\040", " "
+	str Tabbed = Spaced.replace "\\011", "\t"
+	return Tabbed.replace "\\134", "\\"
+}
+
+// where a share is from: "nas" for //nas/Shared or nas:/export, "server" for me@server:/home
+str drives.host_of const str &Source {
+	str S = Source.copy
+	if S.starts_with "//" {
+		S = S[2 to]
+		long Slash = S.find "/"
+		return Slash > 0 ? S[0 to Slash - 1] : S
+	}
+	long At = S.find "@"
+	if At >= 0 {
+		S = S[At + 1 to]
+	}
+	long Colon = S.find ":"
+	return Colon > 0 ? S[0 to Colon - 1] : S
+}
+
+// (where what's mounted is said: CABRIDER_MOUNTS, for tests)
+str drives.mounts_file {
+	return shell.has("CABRIDER_MOUNTS") ? shell.get("CABRIDER_MOUNTS") : "/proc/mounts"
+}
+
+// the folders network drives are mounted on now
+list str drives.mounted_folders {
+	list str Out
+	str Mounts = drives.mounts_file
+	if !files.exists(Mounts) {
+		return Out
+	}
+	for Line in files.lines Mounts {
+		list str F = Line.split " "
+		if F.length >= 3 && drives.is_network_type(F[2]) {
+			Out.add drives.unescaped(F[1])
+		}
+	}
+	return Out
+}
+
+// the system's network drives: those in fstab, and any other mounted now
+// (Address: the folder; Connected: mounted now)
+list drive drives.system {
+	list drive Out
+	list str Mounted = drives.mounted_folders
+	list str Seen
+	str Fstab = shell.has("CABRIDER_FSTAB") ? shell.get("CABRIDER_FSTAB") : "/etc/fstab"
+	str Mounts = drives.mounts_file
+	if files.exists Fstab {
+		for Line in files.lines Fstab {
+			str T = Line.trim
+			if T.length == 0 || T.starts_with("#") {
+				continue
+			}
+			list str F
+			for Part in T.replace("\t", " ").split " " {
+				if Part.length > 0 {
+					F.add Part.copy
+				}
+			}
+			if F.length < 3 || !drives.is_network_type(F[2]) {
+				continue
+			}
+			drive D
+			D.Address = drives.unescaped F[1]
+			D.Name = listing.name_of(D.Address) + " on " + drives.host_of(drives.unescaped(F[0]))
+			D.Connected = Mounted.contains D.Address
+			Seen.add D.Address.copy
+			Out.add D
+		}
+	}
+	if files.exists Mounts {
+		for Line in files.lines Mounts {
+			list str F = Line.split " "
+			if F.length >= 3 && drives.is_network_type(F[2]) {
+				str Folder = drives.unescaped F[1]
+				if !Seen.contains(Folder) {
+					drive D
+					D.Address = Folder.copy
+					D.Name = listing.name_of(Folder) + " on " + drives.host_of(drives.unescaped(F[0]))
+					D.Connected = true
+					Seen.add Folder.copy
+					Out.add D
+				}
+			}
+		}
+	}
+	return Out
 }
