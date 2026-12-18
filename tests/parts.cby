@@ -71,5 +71,21 @@ int main int Argc, str Argv[] {
 
 	check drives.name_for("smb://nas/Shared/") == "Shared on nas", "a drive's name"
 	check drives.mounted_address("Mount(0): Shared on nas -> smb://nas/Shared/") == "smb://nas/Shared", "a drive connected, as gio says"
+
+	// the system's network drives: only yours (by uid=, or username=), and the rest that don't say
+	str Uid = shell.run_program({"id", "-u"}).trim
+	str Me = shell.run_program({"id", "-un"}).trim
+	str Fstab = Home + "/.fstab-test"
+	list str Lines = {"//nas/Mine /mnt/mine cifs uid=" + Uid + ",noauto,user 0 0", "//nas/Hers /mnt/hers cifs uid=99999,noauto,user 0 0", "//nas/Named /mnt/named cifs username=" + Me.upper + ",noauto 0 0", "//nas/Other /mnt/other cifs username=someone_else,noauto 0 0", "nas:/shared /mnt/shared nfs4 noauto,user 0 0"}
+	files.write Fstab, Lines.join("\n") + "\n"
+	shell.set "CABRIDER_FSTAB", Fstab
+	shell.set "CABRIDER_MOUNTS", Home + "/.no-mounts"
+	list str Names
+	for D in drives.system {
+		Names.add D.Name.copy
+	}
+	check Names.join(", ") == "mine on nas, named on nas, shared on nas", "only your network drives (yours by uid= or username=, and those that don't say): " + Names.join(", ")
+	shell.unset "CABRIDER_FSTAB"
+	shell.unset "CABRIDER_MOUNTS"
 	return Failed
 }

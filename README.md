@@ -79,7 +79,11 @@ drive can't be reached, the card says why, in gio's words. It needs gio
 and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB). The system's own network drives (NFS, SMB, SSHFS or WebDAV in
 `/etc/fstab`, and any mounted now) are in the card too, by the folder
 they're mounted on: a click goes there, or, if it isn't mounted, mounts
-it (if its fstab line has `user`, so you may).
+it (if its fstab line has `user`, so you may). Only yours: a line that
+says whose it is (`uid=`, as a CIFS share's files are owned by, or
+`username=`, the account it signs in as) shows only for that user, and a
+mounted one only if you can open its folder; a line that doesn't say is
+everyone's.
 
 **Its settings** are kept in `~/.config/cabrider/settings` and shown on
 Cabsettings' Programs page too (`make install` puts its description in

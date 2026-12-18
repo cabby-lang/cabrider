@@ -134,6 +134,39 @@ str drives.host_of const str &Source {
 	return Colon > 0 ? S[0 to Colon - 1] : S
 }
 
+// whether a drive's yours, by its options (fstab's fourth field, or
+// mounts'): one that says whose it is (uid=, as a CIFS share's files are
+// owned by; username= or user=, the account it signs in as) is yours if
+// it's you, by your number or your name (the name's case aside); one that
+// doesn't say, anyone's. Mounted, it's yours only if you can open its
+// folder, too.
+bool drives.is_mine const str &Options, const str &Folder, bool Mounted {
+	str Uid = shell.run_program({"id", "-u"}).trim
+	str Me = shell.run_program({"id", "-un"}).trim.lower
+	str Whose = ""
+	str Signs = ""
+	for Option in Options.split "," {
+		if Option.starts_with "uid=" {
+			Whose = Option[4 to].copy
+		} else if Option.starts_with "username=" {
+			Signs = Option[9 to].lower
+		} else if Option.starts_with "user=" {
+			Signs = Option[5 to].lower
+		}
+	}
+	if Whose.length > 0 && Whose != Uid && Whose.lower != Me {
+		return false
+	}
+	if Whose.length == 0 && Signs.length > 0 && Signs != Me {
+		return false
+	}
+	if Mounted {
+		list str CanOpen = {"test", "-r", Folder.copy, "-a", "-x", Folder.copy}
+		return shell.program_status(CanOpen) == 0
+	}
+	return true
+}
+
 // (where what's mounted is said: CABRIDER_MOUNTS, for tests)
 str drives.mounts_file {
 	return shell.has("CABRIDER_MOUNTS") ? shell.get("CABRIDER_MOUNTS") : "/proc/mounts"
@@ -183,7 +216,11 @@ list drive drives.system {
 			D.Name = listing.name_of(D.Address) + " on " + drives.host_of(drives.unescaped(F[0]))
 			D.Connected = Mounted.contains D.Address
 			Seen.add D.Address.copy
-			Out.add D
+			// (another user's: not shown)
+			str Options = F.length >= 4 ? F[3] : ""
+			if drives.is_mine Options, D.Address, D.Connected {
+				Out.add D
+			}
 		}
 	}
 	if files.exists Mounts {
@@ -191,7 +228,8 @@ list drive drives.system {
 			list str F = Line.split " "
 			if F.length >= 3 && drives.is_network_type(F[2]) {
 				str Folder = drives.unescaped F[1]
-				if !Seen.contains(Folder) {
+				str Options = F.length >= 4 ? F[3] : ""
+				if !Seen.contains(Folder) && drives.is_mine(Options, Folder, true) {
 					drive D
 					D.Address = Folder.copy
 					D.Name = listing.name_of(Folder) + " on " + drives.host_of(drives.unescaped(F[0]))
