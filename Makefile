@@ -7,7 +7,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.93.0 or newer (the look; see-through windows, double clicks, the wheel).
+# Needs Cabby 1.99.0 or newer (its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
@@ -29,9 +29,10 @@ test: cabrider
 install: cabrider
 	install -Dm755 cabrider $(DESTDIR)$(PREFIX)/bin/cabrider
 	install -Dm644 cabrider.desktop $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
+	install -Dm644 data/cabrider.settings $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/cabrider $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
+	rm -f $(DESTDIR)$(PREFIX)/bin/cabrider $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
 
 clean:
 	rm -f cabrider
