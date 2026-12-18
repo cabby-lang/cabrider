@@ -1383,6 +1383,10 @@ object rider : gui.window {
 		LoginUser = ""
 		LoginPassword = ""
 		Drives = drives.kept
+		// (and the system's own: fstab's, and those mounted now)
+		for D in drives.system {
+			Drives.add D.copy
+		}
 		if !Gio.is_running {
 			Connecting = ""
 			Gio.start "gio mount -l 2>/dev/null"
@@ -1417,7 +1421,7 @@ object rider : gui.window {
 			D.Name = drives.name_for A
 			D.Address = A.copy
 			D.Connected = true
-			Drives.add D
+			Drives.add D.copy
 		}
 		C.redraw
 	}
@@ -1473,6 +1477,19 @@ object rider : gui.window {
 		DrivesOpen = false
 		Connecting = "info " + A
 		Gio.start "gio info '" + A.replace("'", "") + "' 2>/dev/null"
+	}
+
+	// a drive in fstab mounted (mount FOLDER: only one with "user" in its line lets you)
+	void mount_system const str &Folder {
+		list str Ask = {"mount", Folder.copy}
+		int Status = shell.program_status Ask
+		if Status == 0 && drives.mounted_folders.contains(Folder) {
+			DrivesOpen = false
+			go Folder, true
+		} else {
+			DriveNote = "Only the system can mount it (add user to its fstab line)"
+		}
+		C.redraw
 	}
 
 	void connect const str &To {
@@ -2012,7 +2029,13 @@ object rider : gui.window {
 	}
 
 	int tile_height {
-		return (int)icon_size + 60
+		return (int)icon_size + 44 + (int)(16.0 * Zoom)
+	}
+
+	// a tile's name's font: 12 at 100%, bigger and smaller with the tiles
+	str tile_font {
+		int Points = (int)(12.0 * Zoom + 0.5)
+		return "Sans " + (Points < 10 ? 10 : Points).text
 	}
 
 	int tile_width {
@@ -2041,7 +2064,7 @@ object rider : gui.window {
 	}
 
 	void draw_tile int I, double X, double Y, double W {
-		C.set_font "Sans 12"
+		C.set_font tile_font
 		str Name = look.fitted C, Shown[I].Name, W - 16.0
 		double Bw = C.text_width(Name) + 24.0
 		Bw = Bw < 84.0 ? 84.0 : (Bw > W - 8.0 ? W - 8.0 : Bw)
@@ -2083,7 +2106,7 @@ object rider : gui.window {
 		if Renaming == I {
 			draw_rename Bx + 4.0, Y + Icon + 20.0, Bw - 8.0
 		} else {
-			C.set_font "Sans 12"
+			C.set_font tile_font
 			C.set_color TEXT
 			look.write_centered C, X + W / 2.0, Y + Icon + 24.0, Name
 		}
@@ -2485,7 +2508,7 @@ object rider : gui.window {
 	// ---- a name being changed (F2): a box over where it's written
 
 	void draw_rename double X, double Y, double W {
-		C.set_font "Sans 12"
+		C.set_font tile_font
 		C.set_color FIELD
 		C.fill_round_rectangle X, Y, W, 24.0, 6.0
 		C.set_color ACCENT
@@ -2893,6 +2916,15 @@ object rider : gui.window {
 			do_button Action
 		} else if Kind == PLAY {
 			play_or_pause
+		} else if Kind == DRIVE && Drives[Index].Address.starts_with("/") {
+			// (the system's own: there, if it's mounted; else mounted, if it lets you)
+			str Folder = Drives[Index].Address.copy
+			if Drives[Index].Connected {
+				DrivesOpen = false
+				go Folder, true
+			} else {
+				mount_system Folder
+			}
 		} else if Kind == DRIVE {
 			if Drives[Index].Connected {
 				Connecting = "find " + Drives[Index].Address
@@ -3130,5 +3162,9 @@ int main int Argc, str Argv[] {
 	shell.set "SDL_APP_ID", "cabrider"
 	rider R
 	R.run
+	// (where it ended, for a script's tests)
+	if shell.has "CABBY_GUI_SCRIPT" {
+		println "here:", R.Here
+	}
 	return 0
 }

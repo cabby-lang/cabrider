@@ -76,10 +76,13 @@ asks who you are gets a Name and a Password field (Tab between them,
 Enter connects): they're given to gio as it asks for them, and the
 password is kept nowhere (your keyring's is used if it has one). When a
 drive can't be reached, the card says why, in gio's words. It needs gio
-and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB).
+and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB). The system's own network drives (NFS, SMB, SSHFS or WebDAV in
+`/etc/fstab`, and any mounted now) are in the card too, by the folder
+they're mounted on: a click goes there, or, if it isn't mounted, mounts
+it (if its fstab line has `user`, so you may).
 
 **Zoom:** Ctrl and the mouse wheel, or Ctrl+plus and Ctrl+minus, make the
-tiles and their icons bigger or smaller (75% to 250%); Ctrl+0 puts them
+tiles, their icons and their names bigger or smaller (75% to 250%); Ctrl+0 puts them
 back. It's kept for next time.
 
 ## Its look
