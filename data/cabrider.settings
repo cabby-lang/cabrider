@@ -1,0 +1,9 @@
+// CabRider's settings, as Cabsettings' Programs page shows them (use
+// settings): kept in ~/.config/cabrider/settings, which CabRider reads
+// as it starts and changes as you use it (Ctrl+H, zoom, its menu)
+name CabRider
+icon folder
+start | folder | ~ | The folder it opens in
+hidden | switch | no | Hidden files shown
+zoom | choice 75 100 125 150 200 250 | 100 | The tiles' size (%)
+icons | choice theme own | own | Files' icons: the icon theme's, or its own

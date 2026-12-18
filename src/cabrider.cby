@@ -348,7 +348,17 @@ object rider : gui.window {
 		Gio.on_end gio_done
 		Places = places
 		ThemeIcons = setting("icons") == "theme"
+		// (hidden files, and the folder it opens in: as Cabsettings' Programs page sets them too)
+		str ShowHidden = setting "hidden"
+		Hidden = ShowHidden == "yes" || ShowHidden == "true"
 		str Start = directories.home
+		str Opens = setting "start"
+		if Opens.starts_with "~" {
+			Opens = directories.home + Opens[1 to]
+		}
+		if Opens.length > 0 && directories.exists(Opens) {
+			Start = Opens.copy
+		}
 		if shell.has "CABRIDER_START" {
 			Start = shell.get "CABRIDER_START"
 		}
@@ -732,6 +742,7 @@ object rider : gui.window {
 			pick_all
 		} else if Action == "hidden" {
 			Hidden = !Hidden
+			keep_setting "hidden", Hidden ? "yes" : "no"
 			if !searching {
 				reload
 			}
@@ -3041,6 +3052,7 @@ object rider : gui.window {
 			paste
 		} else if K == "ctrl+h" {
 			Hidden = !Hidden
+			keep_setting "hidden", Hidden ? "yes" : "no"
 			if !searching {
 				reload
 			}

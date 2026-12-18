@@ -81,6 +81,12 @@ and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB). The system's o
 they're mounted on: a click goes there, or, if it isn't mounted, mounts
 it (if its fstab line has `user`, so you may).
 
+**Its settings** are kept in `~/.config/cabrider/settings` and shown on
+Cabsettings' Programs page too (`make install` puts its description in
+`share/cabby/settings`): the folder it opens in, hidden files (Ctrl+H keeps
+it), the zoom, and whose icons. Its icon theme is every Cabby program's,
+chosen there (Cabby's own), else GTK's or GNOME's.
+
 **Zoom:** Ctrl and the mouse wheel, or Ctrl+plus and Ctrl+minus, make the
 tiles, their icons and their names bigger or smaller (75% to 250%); Ctrl+0 puts them
 back. It's kept for next time.
@@ -101,7 +107,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.93.0 or newer. For Cabpatch to tile it with no border,
+It needs Cabby 1.99.0 or newer. For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby

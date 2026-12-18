@@ -62,6 +62,16 @@ run "key ctrl+-; key ctrl+0; wait 50"
 grep -q "^zoom 100$" "$HOME/.config/cabrider/settings" || fail "Ctrl+0: as they were: $(cat "$HOME/.config/cabrider/settings" 2>/dev/null)"
 ok "zoom: Ctrl+plus, kept for next time, and Ctrl+0"
 
+# its settings, as Cabsettings' Programs page sets them too: the folder
+# it opens in, and hidden files (Ctrl+H kept)
+run "key ctrl+h; wait 50;"
+grep -q "^hidden yes$" "$HOME/.config/cabrider/settings" || fail "Ctrl+H: hidden files shown, kept: $(cat "$HOME/.config/cabrider/settings")"
+run "key ctrl+h; wait 50;"
+printf 'start ~/Music\n' >>"$HOME/.config/cabrider/settings"
+CABBY_GUI_SCRIPT="wait 100; close" "$RIDER" >"$WORK/log" 2>&1 || fail "the window, with no folder asked for"
+grep -q "^here: $HOME/Music$" "$WORK/log" || fail "it opens in the folder its settings say: $(cat "$WORK/log")"
+ok "its settings: hidden files kept (Ctrl+H), and the folder it opens in"
+
 # a network drive that asks for a name and password (a pretend gio): it
 # says so, they're asked for, and given to gio as it asks (SMB: the name,
 # the domain as it is, the password), the password nowhere else
