@@ -95,6 +95,26 @@ chosen there (Cabby's own), else GTK's or GNOME's.
 tiles, their icons and their names bigger or smaller (75% to 250%); Ctrl+0 puts them
 back. It's kept for next time.
 
+
+## Choosing files for other programs
+
+`cabrider --choose` is a file chooser: what's chosen is printed, a path a
+line, and it closes (nothing printed, and exit 1, if it's cancelled).
+Cabpatch's desktop portal (`cabpatch-portal`) runs it when any program
+(Firefox, GTK's, Qt's, a Flatpak) asks for a file to open or where to
+save one, so every program's file dialog is CabRider.
+
+| | |
+|---|---|
+| `--multiple` | several files |
+| `--folder` | a folder, not a file |
+| `--save` | where to save: here, with the name typed (`--name NAME` to begin with) |
+| `--in FOLDER` | the folder it opens in |
+| `--title TITLE` | its title: what the program asked |
+
+Double-click a file (or Enter) to choose it, or pick and press Open;
+Escape or Cancel chooses nothing. Saving, what's typed is the name.
+
 ## Its look
 
 It's drawn with the desktop's look (Cabby's, `~/.config/cabby/look`, which
