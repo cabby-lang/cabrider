@@ -7,7 +7,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.99.0 or newer (its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel).
+# Needs Cabby 1.111.0 or newer (use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
