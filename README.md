@@ -115,6 +115,21 @@ save one, so every program's file dialog is CabRider.
 Double-click a file (or Enter) to choose it, or pick and press Open;
 Escape or Cancel chooses nothing. Saving, what's typed is the name.
 
+## Files shown as they look
+
+A file's icon shows what's in it, where it can:
+
+- a picture shrunk (PNG, JPEG, GIF, BMP, SVG);
+- a PDF's first page;
+- an office document's own picture of itself (LibreOffice's documents, spreadsheets and presentations keep one inside, as Microsoft Office's do when "Save preview picture" is on);
+- the start of a text file, or a program's source.
+
+They're made a few at a time, on a thread of their own, as their tiles come into view. Each one is kept in `~/.cache/cabrider/thumbnails`, so it's only read the next time. A file that's changed gets a new one. The preview card shows a PDF's first page, or an office document's picture, too.
+
+Files in network drives keep their icons, since each one would have to come over the network. The folder's menu (a right click on empty space) has **Files shown as they look**, to turn them off and on.
+
+PDFs need Poppler: on Debian, `libpoppler-glib8t64`; on Arch, `poppler-glib`.
+
 ## Its look
 
 It's drawn with the desktop's look (Cabby's, `~/.config/cabby/look`, which
@@ -131,7 +146,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.99.0 or newer. For Cabpatch to tile it with no border,
+It needs Cabby 1.111.0 or newer. For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby
@@ -140,4 +155,4 @@ cabpatch.rule "cabrider", "borderless"
 
 ## Still to come
 
-Renaming and new folders, dragging, thumbnails in the grid, and a waveform for sounds.
+A waveform for sounds, and videos shown as they look.
