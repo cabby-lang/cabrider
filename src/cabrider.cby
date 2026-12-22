@@ -245,6 +245,15 @@ str theme_place_icon const str &Own {
 object rider : gui.window {
 	gui.canvas C
 	str Here
+	// choosing, for another program (cabrider --choose: the desktop portal's
+	// file chooser): what's chosen is printed, a path a line, and it closes
+	bool Choosing
+	bool ChooseMany        // --multiple: several files
+	bool ChooseFolder      // --folder: a folder, not a file
+	bool Saving            // --save: where to save, and its name
+	str SaveName           // --name: the name to save as, typed over
+	str ChooseTitle        // --title: what the program asked
+	bool Chose             // chosen (else, closed: cancelled)
 	list str Back
 	list str Forward
 	list entry Shown         // the folder's things, or what a search found
@@ -388,7 +397,7 @@ object rider : gui.window {
 				show_cursor
 			}
 		}
-		set_title "CabRider: " + listing.name_of(Here)
+		set_title Choosing && ChooseTitle.length > 0 ? ChooseTitle : "CabRider: " + listing.name_of(Here)
 		C.redraw
 	}
 
@@ -549,6 +558,17 @@ object rider : gui.window {
 				return
 			}
 		}
+		// (choosing: a file opened is the one chosen; saving, its name's
+		// the one to save as)
+		if Choosing {
+			if Saving && Paths.length == 1 && files.exists(Paths[0]) {
+				SaveName = listing.name_of Paths[0]
+				choose_now
+			} else if !Saving && !ChooseFolder {
+				choose_now
+			}
+			return
+		}
 		// (each with the program that opens its kind: the one chosen last,
 		// else the desktop's)
 		for P in Paths {
@@ -702,8 +722,60 @@ object rider : gui.window {
 		}
 	}
 
+	// ---- choosing, for another program
+
+	// what's chosen, printed, and closed: files picked (or the one the
+	// cursor's on), a folder (the one picked, else this one), or where to
+	// save (here, with the name typed; one there already asks first)
+	void choose_now {
+		list str Out
+		if Saving {
+			str Name = SaveName.trim
+			if Name.length == 0 || Name.contains("/") {
+				Note = "Type a name to save it as"
+				return
+			}
+			str Path = listing.join Here, Name
+			if files.exists(Path) && !Sure {
+				Sure = true
+				Note = Name + " is here already: Save again to replace it"
+				return
+			}
+			Out.add Path
+		} else if ChooseFolder {
+			list str Paths = picked_paths
+			if Paths.length == 1 && directories.exists(Paths[0]) {
+				Out.add Paths[0].copy
+			} else {
+				Out.add Here.copy
+			}
+		} else {
+			for P in picked_paths {
+				if files.exists(P) && !directories.exists(P) && (ChooseMany || Out.length == 0) {
+					Out.add P.copy
+				}
+			}
+			if Out.length == 0 && Cursor >= 0 && Cursor < (int)Shown.length && !Shown[Cursor].Folder {
+				Out.add Shown[Cursor].Path.copy
+			}
+			if Out.length == 0 {
+				Note = ChooseMany ? "Pick the files" : "Pick a file"
+				return
+			}
+		}
+		for P in Out {
+			println P
+		}
+		Chose = true
+		close
+	}
+
 	void do_button const str &Action {
-		if Action == "open" {
+		if Action == "choose" {
+			choose_now
+		} else if Action == "give up" {
+			close
+		} else if Action == "open" {
 			open_picked
 		} else if Action == "where" {
 			show_where
@@ -2389,6 +2461,27 @@ object rider : gui.window {
 	// its words: the first line (bold), the second, and the buttons
 	void status_words str &Says, str &More, list str &Words, list str &Actions {
 		int N = picked_count
+		if Choosing && Held.length == 0 {
+			if Saving {
+				Says = "Save as: " + SaveName + "▏"
+				More = Note.length > 0 ? Note.copy : "Type its name; it's saved here"
+				Words.add Sure ? "Replace" : "Save"
+			} else if ChooseFolder {
+				list str Paths = picked_paths
+				bool One = Paths.length == 1 && directories.exists(Paths[0])
+				Says = One ? listing.name_of(Paths[0]) : listing.name_of(Here)
+				More = Note.length > 0 ? Note.copy : "The folder to choose"
+				Words.add "Choose"
+			} else {
+				Says = N > 0 ? N.text + " selected" : (ChooseMany ? "Pick the files" : "Pick a file")
+				More = Note.length > 0 ? Note.copy : "Double-click one, or pick and Open"
+				Words.add "Open"
+			}
+			Actions.add "choose"
+			Words.add "Cancel"
+			Actions.add "give up"
+			return
+		}
 		if Held.length > 0 {
 			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
 			More = searching ? "Go to a folder to put them in" : "Paste them here, or in a folder"
@@ -2472,7 +2565,7 @@ object rider : gui.window {
 			C.fill_round_rectangle X0, Y0, W, H, look.control_radius
 		} else {
 			// (no preview: only what's worth saying, floating over the files)
-			if picked_count == 0 && Held.length == 0 && Note.length == 0 {
+			if picked_count == 0 && Held.length == 0 && Note.length == 0 && !Choosing {
 				return
 			}
 			W = 260.0
@@ -2996,6 +3089,23 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
+		if Choosing && Saving && !DrivesOpen && (is_letter(K) || K == " " || K == "backspace") {
+			// (saving: what's typed is its name, not a search)
+			SaveName = K == "backspace" ? without_last(SaveName) : SaveName + K
+			Sure = false
+			Note = ""
+			C.redraw
+			return
+		}
+		if Choosing && K == "escape" && !searching && Held.length == 0 && picked_count == 0 && !DrivesOpen {
+			close
+			return
+		}
+		if Choosing && Saving && K == "enter" && picked_count == 0 {
+			choose_now
+			C.redraw
+			return
+		}
 		if DrivesOpen {
 			typed_in_drives K
 		} else if K == "menu" || K == "shift+f10" {
@@ -3163,20 +3273,49 @@ str counted int N, const str &What {
 }
 
 int main int Argc, str Argv[] {
-	if Argc > 1 {
-		str Start = Argv[1].copy
-		if !Start.starts_with "/" {
-			Start = listing.join directories.current, Start
-		}
-		shell.set "CABRIDER_START", Start
-	}
-	// (Cabpatch knows it by this, for its rules)
-	shell.set "SDL_APP_ID", "cabrider"
 	rider R
+	// cabrider --choose [--multiple] [--folder] [--save [--name NAME]]
+	// [--in FOLDER] [--title TITLE]: a file chooser, for the desktop portal
+	int I = 1
+	while I < Argc {
+		str A = Argv[I].copy
+		bool HasNext = I + 1 < Argc
+		if A == "--choose" {
+			R.Choosing = true
+		} else if A == "--multiple" {
+			R.ChooseMany = true
+		} else if A == "--folder" {
+			R.ChooseFolder = true
+		} else if A == "--save" {
+			R.Saving = true
+		} else if A == "--name" && HasNext {
+			I++
+			R.SaveName = Argv[I].copy
+		} else if A == "--title" && HasNext {
+			I++
+			R.ChooseTitle = Argv[I].copy
+		} else if A == "--in" && HasNext {
+			I++
+			shell.set "CABRIDER_START", Argv[I]
+		} else if !A.starts_with("--") {
+			str Start = A.copy
+			if !Start.starts_with "/" {
+				Start = listing.join directories.current, Start
+			}
+			shell.set "CABRIDER_START", Start
+		}
+		I++
+	}
+	// (Cabpatch knows it by this, for its rules; a chooser floats, as a dialog)
+	shell.set "SDL_APP_ID", R.Choosing ? "cabrider-chooser" : "cabrider"
 	R.run
 	// (where it ended, for a script's tests)
 	if shell.has "CABBY_GUI_SCRIPT" {
 		println "here:", R.Here
+	}
+	// (choosing, and closed without: cancelled)
+	if R.Choosing && !R.Chose {
+		return 1
 	}
 	return 0
 }

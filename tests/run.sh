@@ -55,6 +55,18 @@ run "$(shot lessons) press 1 644 238; $(shot picked) key delete; wait 50; $(shot
 [ -f "$TRASH/warmups.txt" ] && [ ! -f "$L/warmups.txt" ] || fail "Delete: to the trash"
 ok "a file picked, and Delete: to the trash"
 
+# choosing, for another program (the desktop portal's file chooser):
+# a file double-clicked is printed; saving, the name typed, here; Escape,
+# nothing chosen (and it says so)
+Chosen=$(CABBY_GUI_SCRIPT="wait 100; $(shot choose) double 1 155 238; wait 50; close" "$RIDER" --choose --in "$L" 2>"$WORK/log") || fail "choosing a file: $Chosen"
+echo "$Chosen" | grep -q "^$L/" || fail "choosing a file: its path: $Chosen"
+Chosen=$(CABBY_GUI_SCRIPT="wait 100; key s; wait 50; $(shot choose-save) key enter; wait 50; close" "$RIDER" --choose --save --name "notes.tx" --in "$L" 2>"$WORK/log") || fail "choosing where to save: $Chosen"
+echo "$Chosen" | grep -qx "$L/notes.txs" || fail "choosing where to save: here, with the name typed: $Chosen"
+if CABBY_GUI_SCRIPT="wait 100; key escape; wait 50; close" "$RIDER" --choose --in "$L" >"$WORK/log" 2>&1; then
+	fail "choosing, and Escape: it said a file was chosen"
+fi
+ok "choosing for another program: a file, where to save, and Escape"
+
 # zoom: Ctrl+plus twice (bigger tiles, kept), then Ctrl+0, as they were
 run "key ctrl+=; key ctrl+=; wait 50; $(shot zoomed)"
 grep -q "^zoom 150$" "$HOME/.config/cabrider/settings" || fail "Ctrl+plus twice: zoom 150, kept: $(cat "$HOME/.config/cabrider/settings" 2>/dev/null)"
