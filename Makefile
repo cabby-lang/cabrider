@@ -6,6 +6,9 @@
 #                   script with no screen, and, if cabpatch is here, in Cabpatch
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
+#   make apk        cabrider.apk, an Android app: the phone's files, and
+#                   network drives reached directly (Cabby's android/README.md
+#                   says what that needs)
 #
 # Needs Cabby 1.111.0 or newer (use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
@@ -17,6 +20,9 @@ all: cabrider
 
 cabrider: $(SOURCES)
 	$(CABBY) -c src/cabrider.cby -o $@
+
+apk: $(SOURCES)
+	$(CABBY) -c src/cabrider.cby --android --app-name CabRider --app-id org.cabby.cabrider --app-all-files -o cabrider.apk
 
 check:
 	$(CABBY) --check src/cabrider.cby
@@ -37,4 +43,4 @@ uninstall:
 clean:
 	rm -f cabrider
 
-.PHONY: all check test install uninstall clean
+.PHONY: all apk check test install uninstall clean

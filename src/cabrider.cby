@@ -35,6 +35,9 @@ use local listing
 use local search
 use local trash
 use local drives
+use local remote
+use shares
+use secrets
 use local apps
 use local icons
 use local thumbs
@@ -120,6 +123,22 @@ list place places {
 		str Path = user_folder Keys[i], Names[i]
 		if directories.exists Path {
 			Out.add place{.Name = Names[i].copy, .Icon = Icons[i].copy, .Path = Path}
+		}
+	}
+	Out.add place{.Name = "Trash", .Icon = "trash", .Path = trash.files}
+	return Out
+}
+
+// a phone's places: its own files' folders (Android's: Download, DCIM...)
+list place phone_places const str &Root {
+	list place Out
+	Out.add place{.Name = "Phone", .Icon = "home", .Path = Root.copy}
+	list str Folders = {"Download", "Documents", "Music", "Pictures", "DCIM", "Movies"}
+	list str Icons = {"downloads", "doc", "audio", "image", "image", "video"}
+	for i in Folders.length {
+		str Path = Root + "/" + Folders[i]
+		if directories.exists Path {
+			Out.add place{.Name = Folders[i].copy, .Icon = Icons[i].copy, .Path = Path}
 		}
 	}
 	Out.add place{.Name = "Trash", .Icon = "trash", .Path = trash.files}
@@ -285,6 +304,14 @@ object rider : gui.window {
 	str LoginPassword        // (sent only to gio's input, as it asks; never kept or logged)
 	str GioSaid              // gio's last complaint (its error output)
 	str LoginFor             // the address that asked for them
+	bool Phone               // on a phone (one window): its files from its storage, network drives reached directly
+	bool Direct              // network drives reached directly (the shares library), not through GIO
+	list remote_drive Remotes   // those reached directly, connected (or a server's, to list its shares)
+	remote_copier Copier     // copying to and from them, on a thread of its own
+	bool Copying
+	str CopyingName          // (what's being copied now, and how much so far)
+	long CopiedBytes
+	int CopyFailed
 	process Gio
 	str Connecting           // the address gio is connecting to
 	sound.track Track
@@ -370,13 +397,24 @@ object rider : gui.window {
 		every time.milliseconds(40), tick
 		Gio.on_line gio_said
 		Gio.on_end gio_done
-		Places = places
+		Phone = gui.one_window || shell.has("CABRIDER_PHONE")
+		Direct = Phone || shell.has("CABRIDER_DIRECT")
+		// (a finger drawn up the files scrolls them, on a phone: dragging
+		// them about is the mouse's)
+		if Phone {
+			C.on_pan panned
+		}
+		// (a phone's shape, for the tests' pictures of it)
+		if Phone && !gui.one_window {
+			set_size 412, 860
+		}
+		Places = Phone ? phone_places(phone_root) : places
 		ThemeIcons = setting("icons") == "theme"
 		Thumbnails = setting("thumbnails") != "no"
 		// (hidden files, and the folder it opens in: as Cabsettings' Programs page sets them too)
 		str ShowHidden = setting "hidden"
 		Hidden = ShowHidden == "yes" || ShowHidden == "true"
-		str Start = directories.home
+		str Start = Phone ? phone_root : directories.home
 		str Opens = setting "start"
 		if Opens.starts_with "~" {
 			Opens = directories.home + Opens[1 to]
@@ -415,11 +453,19 @@ object rider : gui.window {
 			}
 		}
 		set_title Choosing && ChooseTitle.length > 0 ? ChooseTitle : "CabRider: " + listing.name_of(Here)
+		// (where it's gone, for a phone's tests: CABRIDER_TELL)
+		if shell.has "CABRIDER_TELL" {
+			println "here:", Here, Shown.length
+		}
 		C.redraw
 	}
 
 	// reads Here again
 	void load {
+		if remote.is Here {
+			load_remote
+			return
+		}
 		Shown = listing.read Here, Hidden
 		Picked.clear
 		for i in Shown.length {
@@ -449,10 +495,16 @@ object rider : gui.window {
 	}
 
 	long changed_here {
-		if Here == "/" || !listing.can_open(Here) {
+		if Here == "/" || remote.is(Here) || !listing.can_open(Here) {
 			return 0
 		}
-		directory Up = directories.open listing.parent(Here)
+		// (a folder whose own folder can't be looked in: a phone's
+		// /storage/emulated/0, in /storage/emulated)
+		str Parent = listing.parent Here
+		if !listing.can_open(Parent) {
+			return 0
+		}
+		directory Up = directories.open Parent
 		str Name = listing.name_of Here
 		if !Up.has(Name) {
 			return 0
@@ -483,6 +535,15 @@ object rider : gui.window {
 	}
 
 	void go_up {
+		str Root = phone_root
+		if Phone && Here == Root {
+			return
+		}
+		if remote.is(Here) && remote.is_server(Here) {
+			open_drives
+			C.redraw
+			return
+		}
 		if Here != "/" {
 			go listing.parent(Here), true
 		}
@@ -494,6 +555,24 @@ object rider : gui.window {
 
 	// starts the search again, for what's typed now
 	void search_again {
+		if remote.is(Here) && searching {
+			// (not on a network drive: what's here, by name, instead)
+			load_remote
+			list entry Kept
+			for E in Shown {
+				if E.Name.lower.contains Typed.lower {
+					Kept.add E.copy
+				}
+			}
+			Shown = Kept
+			Picked.clear
+			for E in Shown {
+				Picked.add false
+			}
+			Cursor = 0
+			Anchor = 0
+			return
+		}
 		Finder.begin Here, Typed
 		Scroll = 0
 		Sure = false
@@ -570,10 +649,15 @@ object rider : gui.window {
 			Paths.add Shown[Cursor].Path.copy
 		}
 		for P in Paths {
-			if directories.exists(P) && Paths.length == 1 {
+			if (directories.exists(P) || is_remote_folder(P)) && Paths.length == 1 {
 				go P, true
 				return
 			}
+		}
+		// (a file on a network drive: copied down first, then opened)
+		if !Choosing && Paths.length == 1 && remote.is(Paths[0]) {
+			open_remote Paths[0]
+			return
 		}
 		// (choosing: a file opened is the one chosen; saving, its name's
 		// the one to save as)
@@ -655,6 +739,19 @@ object rider : gui.window {
 		if searching || Held.length == 0 {
 			return
 		}
+		bool AnyRemote = remote.is Here
+		for P in Held {
+			if remote.is P {
+				AnyRemote = true
+			}
+		}
+		if AnyRemote {
+			list str Those = Held.copy
+			str Into = Here.copy
+			copy_with_drives Those, Into, !Moving
+			Held.clear
+			return
+		}
 		int Failed = 0
 		for P in Held {
 			if listing.parent(P) == Here && Moving {
@@ -675,6 +772,10 @@ object rider : gui.window {
 	void delete_picked {
 		list str Paths = picked_paths
 		if Paths.length == 0 {
+			return
+		}
+		if remote.is Here {
+			delete_remote Paths
 			return
 		}
 		int Failed = 0
@@ -725,7 +826,7 @@ object rider : gui.window {
 			return
 		}
 		str Path = picked_paths[0].copy
-		if !playable(Path) {
+		if !playable(Path) || remote.is(Path) {
 			return
 		}
 		if TrackPath != Path {
@@ -1198,6 +1299,17 @@ object rider : gui.window {
 			return false
 		}
 		str To = listing.join listing.parent(From), Name
+		if remote.is From {
+			Renaming = -1
+			int D = drive_for From
+			if D < 0 || !Remotes[D].Share.rename(remote.within(From), remote.within(To)) {
+				Note = D < 0 ? "Not connected" : "Couldn't rename it: " + Remotes[D].Share.problem
+				return true
+			}
+			Note = ""
+			after_rename To
+			return true
+		}
 		if files.exists(To) || directories.exists(To) {
 			Note = "There's already a " + Name + " here"
 			return false
@@ -1289,6 +1401,23 @@ object rider : gui.window {
 	// a new folder here, its name being given at once
 	void new_folder {
 		if searching || trash.holds(Here) {
+			return
+		}
+		if remote.is Here {
+			int D = drive_for Here.copy
+			str Free = "New folder"
+			int N = 2
+			while D >= 0 && Remotes[D].Share.exists(remote_join(remote.within(Here), Free)) {
+				Free = "New folder " + N.text
+				N++
+			}
+			str Made = listing.join Here, Free
+			if D < 0 || !Remotes[D].Share.make_folder(remote.within(Made)) {
+				Note = "Couldn't make a folder here"
+				return
+			}
+			after_rename Made
+			start_rename
 			return
 		}
 		str Name = trash.free_name Here, "New folder"
@@ -1387,6 +1516,16 @@ object rider : gui.window {
 	// Paths moved (or copied) into a folder: the trash's is the trash.
 	// What went wrong, said in Note.
 	void put_into const list str &Paths, const str &Folder, bool Copy {
+		bool AnyRemote = remote.is Folder
+		for P in Paths {
+			if remote.is P {
+				AnyRemote = true
+			}
+		}
+		if AnyRemote {
+			copy_with_drives Paths, Folder, Copy
+			return
+		}
 		int Failed = 0
 		bool ToTrash = Folder == trash.files
 		for P in Paths {
@@ -1490,6 +1629,17 @@ object rider : gui.window {
 		// (and the system's own: fstab's, and those mounted now)
 		for D in drives.system {
 			Drives.add D.copy
+		}
+		// (reached directly: those connected, as such)
+		if Direct {
+			for i in Drives.length {
+				for R in Remotes {
+					if Drives[i].Address == R.Root || Drives[i].Address.starts_with(R.Root + "/") {
+						Drives[i].Connected = true
+					}
+				}
+			}
+			return
 		}
 		if !Gio.is_running {
 			Connecting = ""
@@ -1597,6 +1747,10 @@ object rider : gui.window {
 	}
 
 	void connect const str &To {
+		if Direct && To.starts_with("smb://") {
+			connect_direct drives.plain(To)
+			return
+		}
 		if Gio.is_running || !drives.is_address(To) {
 			return
 		}
@@ -1629,6 +1783,338 @@ object rider : gui.window {
 		Gio.send Password
 		Gio.end_input
 		C.redraw
+	}
+
+	// ---- network drives reached directly (a phone's: the shares library)
+
+	// the phone's own files: Android's shared storage (CABRIDER_PHONE_ROOT
+	// for the tests)
+	str phone_root {
+		if shell.has "CABRIDER_PHONE_ROOT" {
+			return shell.get "CABRIDER_PHONE_ROOT"
+		}
+		if directories.exists "/storage/emulated/0" {
+			return "/storage/emulated/0"
+		}
+		return directories.home
+	}
+
+	// "a/b" and "c": "a/b/c" ("c" at the top)
+	str remote_join const str &Within, const str &Name {
+		return Within.length == 0 ? Name.copy : Within + "/" + Name
+	}
+
+	// the drive (connected) a path is on: its place in Remotes (-1: none),
+	// connected again with what it was connected with if it's been let go
+	int drive_for const str &Path {
+		str Root = remote.root Path
+		for i in Remotes.length {
+			if Remotes[i].Root == Root {
+				return (int)i
+			}
+		}
+		// (a share of a server connected to: its name and password)
+		str Server = "smb://" + remote.server(Path)
+		for i in Remotes.length {
+			if Remotes[i].Root == Server || remote.server(Remotes[i].Root) == remote.server(Path) {
+				str User = Remotes[i].User.copy
+				str Password = Remotes[i].Password.copy
+				if add_remote Root, User, Password {
+					return (int)Remotes.length - 1
+				}
+				return -1
+			}
+		}
+		// (one kept: its password from the keyring)
+		str Kept = keyring_login Root
+		if Kept.length > 0 {
+			long Tab = Kept.find "\t"
+			str User = Tab > 0 ? Kept[0 to Tab - 1] : ""
+			str Password = Tab >= 0 ? Kept[Tab + 1 to] : Kept.copy
+			if add_remote Root, User, Password {
+				return (int)Remotes.length - 1
+			}
+		}
+		// (else as a guest: a share open to anyone)
+		if !remote.is_server(Root) && add_remote(Root, "", "") {
+			return (int)Remotes.length - 1
+		}
+		return -1
+	}
+
+	// connected (a share), or its shares listed (a server): kept in Remotes
+	bool add_remote const str &Root, const str &User, const str &Password {
+		remote_drive R
+		R.Root = Root.copy
+		R.User = User.copy
+		R.Password = Password.copy
+		if remote.is_server Root {
+			list str Names = shares.on_server remote.server(Root), User, Password
+			if Names.length == 0 {
+				DriveNote = shares.problem
+				return false
+			}
+		} else {
+			R.Share = shares.connect Root, User, Password
+			if !R.Share.ok {
+				DriveNote = R.Share.problem
+				return false
+			}
+		}
+		Remotes.add R
+		return true
+	}
+
+	str keyring_login const str &Root {
+		if !secrets.can_use_keyring {
+			return ""
+		}
+		return secrets.from_keyring "cabrider", "drive " + Root
+	}
+
+	// connecting to a drive, directly (the drives card's Connect)
+	void connect_direct const str &Address {
+		if !shares.can_use {
+			DriveNote = "Network drives need libsmb2"
+			C.redraw
+			return
+		}
+		str Root = remote.root Address
+		str User = AskLogin ? LoginUser.copy : ""
+		str Password = AskLogin ? LoginPassword.copy : ""
+		// (one kept: its name and password)
+		if !AskLogin {
+			str Kept = keyring_login Root
+			long Tab = Kept.find "\t"
+			if Tab >= 0 {
+				User = Kept[0 to Tab - 1]
+				Password = Kept[Tab + 1 to]
+			}
+		}
+		for i in Remotes.length {
+			if Remotes[i].Root == Root {
+				Remotes.remove_at i
+				break
+			}
+		}
+		LoginPassword = ""
+		if !add_remote(Root, User, Password) {
+			str Why = DriveNote.lower
+			if Why.contains("logon") || Why.contains("access") || Why.contains("denied") || Why.contains("password") || Why.contains("authenti") || Why.contains("status_") {
+				DriveNote = AskLogin ? "That name or password didn't work" : "It asks for a name and password"
+				AskLogin = true
+				LoginFor = Address.copy
+				LoginField = LoginUser.length == 0 ? 1 : 2
+			}
+			C.redraw
+			return
+		}
+		if AskLogin && secrets.can_use_keyring {
+			secrets.keep_in_keyring "cabrider", "drive " + Root, User + "\t" + Password
+		}
+		AskLogin = false
+		DriveNote = ""
+		drives.keep Address
+		DrivesOpen = false
+		go Address, true
+	}
+
+	// whether a path is a folder on a drive (as it's shown)
+	bool is_remote_folder const str &Path {
+		if !remote.is Path {
+			return false
+		}
+		for E in Shown {
+			if E.Path == Path {
+				return E.Folder
+			}
+		}
+		return false
+	}
+
+	// what's in a folder on a drive: a server's shares, or a share's folder
+	void load_remote {
+		Shown.clear
+		Picked.clear
+		Cursor = 0
+		Anchor = 0
+		Seen = 0
+		Note = ""
+		if remote.is_server Here {
+			str User = ""
+			str Password = ""
+			for R in Remotes {
+				if remote.server(R.Root) == remote.server(Here) {
+					User = R.User.copy
+					Password = R.Password.copy
+				}
+			}
+			for Name in shares.on_server remote.server(Here), User, Password {
+				entry E
+				E.Name = Name.copy
+				E.Path = listing.join Here, Name
+				E.Folder = true
+				E.Size = -1
+				Shown.add E
+				Picked.add false
+			}
+			if Shown.length == 0 {
+				Note = "No shares there: " + shares.problem
+			}
+			return
+		}
+		int D = drive_for Here.copy
+		if D < 0 {
+			Note = "Not connected to " + drives.name_for(remote.root(Here)) + ": the drives card connects"
+			return
+		}
+		for E in Remotes[D].Share.entries remote.within(Here) {
+			if !Hidden && E.Name.starts_with(".") {
+				continue
+			}
+			entry Got
+			Got.Name = E.Name.copy
+			Got.Path = listing.join Here, E.Name
+			Got.Folder = E.Folder
+			Got.Size = E.Folder ? -1 : E.Size
+			Got.Changed = E.Modified
+			Shown.add Got
+			Picked.add false
+		}
+		if Remotes[D].Share.problem.length > 0 {
+			Note = "Can't look in it: " + Remotes[D].Share.problem
+		}
+	}
+
+	// copies (or moves) to, from or between drives, on a thread of its own
+	void copy_with_drives const list str &Paths, const str &Folder, bool Copy {
+		if Copying {
+			Note = "Still copying: one thing at a time"
+			return
+		}
+		remote_copier Fresh
+		Copier = Fresh
+		Copier.on_message copier_said
+		Copier.on_done copier_done
+		for R in Remotes {
+			Copier.Roots.add R.Root.copy
+			Copier.Users.add R.User.copy
+			Copier.Passwords.add R.Password.copy
+		}
+		for P in Paths {
+			if listing.parent(P) == Folder || Folder == P || Folder.starts_with(P + "/") {
+				continue
+			}
+			str Name = listing.name_of P
+			str Into = remote.is(Folder) ? listing.join(Folder, Name) : listing.join(Folder, trash.free_name(Folder, Name))
+			str Kind = remote.is(P) ? (remote.is(Folder) ? "across" : "down") : "up"
+			Copier.Jobs.add Kind + "\t" + P + "\t" + Into + "\t" + (Copy ? "copy" : "move")
+		}
+		if Copier.Jobs.length == 0 {
+			return
+		}
+		start_copier
+	}
+
+	void start_copier {
+		Copying = true
+		CopyingName = ""
+		CopiedBytes = 0
+		CopyFailed = 0
+		Note = "Copying…"
+		Copier.start
+		C.redraw
+	}
+
+	// a file of a drive opened: copied down (to CabRider's own folder of
+	// them), then opened as any file is
+	void open_remote const str &Path {
+		if Copying {
+			Note = "Still copying: one thing at a time"
+			return
+		}
+		str Folder = directories.save_folder("cabrider") + "/opened"
+		directories.make Folder
+		remote_copier Fresh
+		Copier = Fresh
+		Copier.on_message copier_said
+		Copier.on_done copier_done
+		for R in Remotes {
+			Copier.Roots.add R.Root.copy
+			Copier.Users.add R.User.copy
+			Copier.Passwords.add R.Password.copy
+		}
+		str To = listing.join Folder, listing.name_of(Path)
+		Copier.Jobs.add "down\t" + Path + "\t" + To + "\tcopy"
+		Copier.Open = To.copy
+		start_copier
+	}
+
+	void copier_said {
+		str M = Copier.message
+		if M.starts_with "file " {
+			CopyingName = M[5 to]
+		} else if M.starts_with "bytes " {
+			CopiedBytes = M[6 to].to_long
+		} else if M.starts_with "failed " {
+			CopyFailed++
+			Note = "Couldn't copy " + M[7 to]
+		} else if M.starts_with "opened " {
+			str Path = M[7 to]
+			int A = app_for type_of(Path)
+			if A >= 0 {
+				list str One = {Path.copy}
+				apps.start AllApps[A], One
+			} else {
+				desktop.open Path
+			}
+		}
+		if CopyFailed == 0 && CopyingName.length > 0 {
+			Note = "Copying " + CopyingName + " · " + listing.size_text(CopiedBytes)
+		}
+		C.redraw
+	}
+
+	void copier_done {
+		Copying = false
+		if CopyFailed == 0 {
+			Note = CopiedBytes > 0 ? "Copied " + listing.size_text(CopiedBytes) : ""
+		}
+		if shell.has "CABRIDER_TELL" {
+			println "copied", CopiedBytes, "failed", CopyFailed
+		}
+		reload
+		C.redraw
+	}
+
+	// removed from a drive (it has no trash): asked once more first
+	void delete_remote const list str &Paths {
+		if !Sure {
+			Sure = true
+			Note = "There's no trash on a network drive: Delete again removes them for good"
+			C.redraw
+			return
+		}
+		Sure = false
+		int D = drive_for Here.copy
+		int Failed = 0
+		for P in Paths {
+			if D < 0 || !remove_remote(D, remote.within(P)) {
+				Failed++
+			}
+		}
+		Note = Failed > 0 ? "Couldn't remove " + Failed.text + " of them" : ""
+		reload
+	}
+
+	bool remove_remote int D, const str &Within {
+		if Remotes[D].Share.is_folder Within {
+			for E in Remotes[D].Share.entries Within {
+				remove_remote D, remote_join(Within, E.Name)
+			}
+			return Remotes[D].Share.remove_folder Within
+		}
+		return Remotes[D].Share.remove Within
 	}
 
 	// ---- now and then: the search goes on, a sound plays, a folder changes
@@ -2047,7 +2533,25 @@ object rider : gui.window {
 	// the folders from the top to Here: Home's below it, the trash's below it
 	list crumb crumbs {
 		list crumb Out
-		str Home = directories.home
+		if remote.is Here {
+			// (a network drive: its server, its share, its folders)
+			str Server = "smb://" + remote.server(Here)
+			Out.add crumb{.Label = remote.server(Here), .Path = Server.copy}
+			if remote.is_server Here {
+				return Out
+			}
+			str Root = remote.root Here
+			Out.add crumb{.Label = listing.name_of(Root), .Path = Root.copy}
+			str Path = Root.copy
+			for Part in remote.within(Here).split "/" {
+				if Part.length > 0 {
+					Path = listing.join Path, Part
+					Out.add crumb{.Label = Part.copy, .Path = Path.copy}
+				}
+			}
+			return Out
+		}
+		str Home = Phone ? phone_root : directories.home
 		str Top = "/"
 		str Label = "Computer"
 		if trash.holds Here {
@@ -2055,7 +2559,7 @@ object rider : gui.window {
 			Label = "Trash"
 		} else if Here == Home || Here.starts_with(Home + "/") {
 			Top = Home.copy
-			Label = "Home"
+			Label = Phone ? "Phone" : "Home"
 		}
 		Out.add crumb{.Label = Label, .Path = Top.copy}
 		if Here.length <= Top.length {
@@ -2529,19 +3033,20 @@ object rider : gui.window {
 		str Path = Shown[I].Path.copy
 		str Name = Shown[I].Name.copy
 		bool Folder = Shown[I].Folder
+		bool Far = remote.is Path
 		double At = Y
-		if !Folder && gui.is_picture(Path) {
+		if !Folder && !Far && gui.is_picture(Path) {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.image_fitted X + 4.0, At + 4.0, W - 8.0, 142.0, Path
 			At += 162.0
-		} else if !Folder && preview_thumbnail(I).length > 0 {
+		} else if !Folder && !Far && preview_thumbnail(I).length > 0 {
 			// (a PDF's first page, an office document's own picture of itself)
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 200.0, look.control_radius
 			C.image_fitted X + 8.0, At + 8.0, W - 16.0, 184.0, preview_thumbnail(I)
 			At += 212.0
-		} else if !Folder && playable(Name) {
+		} else if !Folder && !Far && playable(Name) {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 56.0, look.control_radius
 			bool Playing = TrackPath == Path && Track.playing
@@ -2571,7 +3076,7 @@ object rider : gui.window {
 			str Time = TrackPath == Path ? minutes(Track.position) + " of " + minutes(Track.seconds) : "Space plays it"
 			C.write X + 52.0, At + 22.0, Time
 			At += 56.0
-		} else if !Folder && readable(Name) && Shown[I].Size < 1000000 {
+		} else if !Folder && !Far && readable(Name) && Shown[I].Size < 1000000 {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.set_font "Mono 10"
@@ -2608,6 +3113,9 @@ object rider : gui.window {
 	}
 
 	str folder_size const str &Path {
+		if remote.is Path {
+			return "On a network drive"
+		}
 		if !listing.can_open(Path) {
 			return "Can't look in it"
 		}
@@ -3111,6 +3619,22 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	double PanLeft    // (a finger's pan not yet a whole row)
+
+	void panned {
+		PanLeft -= C.pan_dy
+		double Row = (double)row_height
+		while PanLeft >= Row {
+			scroll_by 1
+			PanLeft -= Row
+		}
+		while PanLeft <= -Row {
+			scroll_by -1
+			PanLeft += Row
+		}
+		C.redraw
+	}
+
 	void right_clicked {
 		if Renaming >= 0 {
 			finish_rename
@@ -3210,6 +3734,15 @@ object rider : gui.window {
 			} else {
 				mount_system Folder
 			}
+		} else if Kind == DRIVE && Direct && Drives[Index].Address.starts_with("smb://") {
+			// (reached directly: gone to, connected first if it isn't)
+			str To = Drives[Index].Address.copy
+			if Drives[Index].Connected {
+				DrivesOpen = false
+				go To, true
+			} else {
+				connect To
+			}
 		} else if Kind == DRIVE {
 			if Drives[Index].Connected {
 				Connecting = "find " + Drives[Index].Address
@@ -3301,6 +3834,9 @@ object rider : gui.window {
 				search_again
 			} else if Held.length > 0 {
 				Held.clear
+			} else if Phone && picked_count == 0 {
+				// (a phone's Back: up a folder)
+				go_up
 			} else {
 				pick_none
 			}

@@ -224,6 +224,61 @@ run_in "$B" "press 1 318 126; key enter; pause 500;"
 grep -q "fakeviewer $B/d.txt" "$WORK/opened" || fail "Enter: d.txt opened with the program chosen for its kind ($(cat "$WORK/opened"))"
 ok "Open with: the program for its kind first, Another program… lists those that say they open it, and the one chosen is kept"
 
+# ---- network drives reached directly (as on a phone: the shares library),
+# on a share of Samba's own (if smbd is here, as root, and libsmb2):
+# everything on it copied down to the phone's folder, then Music's copied
+# up to it (Back, twice, to the share)
+SMBD=$(command -v smbd || ls /usr/sbin/smbd 2>/dev/null || true)
+printf 'use shares\nint main {\n\tprintln shares.can_use\n\treturn 0\n}\n' >"$WORK/can.cby"
+if [ -n "$SMBD" ] && [ "$(id -u)" = 0 ] && [ "$(cabby "$WORK/can.cby" 2>/dev/null)" = true ]; then
+	S=$WORK/smb
+	PORT=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 20000))
+	mkdir -p "$S/share/Albums" "$S/private" "$S/lock" "$S/state" "$S/cache" "$S/run" "$S/log"
+	echo "hello from the nas" >"$S/share/hello.txt"
+	head -c 2500000 /dev/urandom >"$S/share/Albums/big.bin"
+	cat >"$S/smb.conf" <<CONF
+[global]
+  smb ports = $PORT
+  bind interfaces only = yes
+  interfaces = lo
+  pid directory = $S/run
+  lock directory = $S/lock
+  state directory = $S/state
+  cache directory = $S/cache
+  private dir = $S/private
+  ncalrpc dir = $S/run/ncalrpc
+  passdb backend = tdbsam:$S/private/passdb.tdb
+  log file = $S/log/smbd.log
+  map to guest = Bad User
+  server min protocol = SMB2
+  disable spoolss = yes
+  load printers = no
+[Music]
+  path = $S/share
+  read only = no
+  guest ok = yes
+  force user = root
+CONF
+	"$SMBD" -D -s "$S/smb.conf"
+	sleep 1
+	SHARE=smb://127.0.0.1:$PORT/Music
+	PHONE=$WORK/phone
+	mkdir -p "$PHONE/Music" "$PHONE/Pictures"
+	printf 'Scales\n' >"$PHONE/Music/scales.txt"
+	CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PHONE CABRIDER_TELL=1 CABRIDER_START=$SHARE \
+		CABBY_GUI_SCRIPT="wait 100; pause 300; wait 50; $(shot drive) key ctrl+a; key ctrl+c; press 1 28 90; wait 50; key ctrl+v; pause 1500; wait 100; pause 500; wait 100; $(shot copied-down) press 1 28 136; wait 50; key ctrl+a; key ctrl+c; key alt+left; key alt+left; wait 50; key ctrl+v; pause 1500; wait 100; pause 500; wait 100; $(shot copied-up) close" \
+		"$RIDER" >"$WORK/log" 2>&1 || fail "the window, on a network drive"
+	kill "$(cat "$S"/run/smbd*.pid 2>/dev/null)" 2>/dev/null || true
+	cmp -s "$PHONE/Albums/big.bin" "$S/share/Albums/big.bin" && [ "$(cat "$PHONE/hello.txt")" = "hello from the nas" ] \
+		|| fail "a network drive's things copied down to the phone: $(ls -R "$PHONE" | head -20) $(cat "$WORK/log")"
+	ok "a network drive reached directly (as on a phone): its things copied down, a folder and all"
+	[ "$(cat "$S/share/scales.txt" 2>/dev/null)" = "Scales" ] || fail "the phone's Music copied up to the drive: $(ls "$S/share") $(cat "$WORK/log")"
+	grep -q "^here: $SHARE$" "$WORK/log" || fail "back on the drive: $(cat "$WORK/log")"
+	ok "and the phone's copied up to it"
+else
+	echo "skip network drives reached directly (no smbd, not root, or no libsmb2)"
+fi
+
 # ---- 3. with Cabpatch
 if ! command -v cabpatch >/dev/null; then
 	echo "(no cabpatch: not run in it)"
