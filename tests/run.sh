@@ -239,6 +239,14 @@ grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: a folder tapped, 
 [ -f "$PH/Pictures/notes.txt" ] && [ -f "$PH/Pictures/Music/scales.txt" ] || fail "on a phone: Music and notes.txt picked (a long press, a tap), copied into Pictures: $(ls -R "$PH")"
 ok "on a phone: a long press picks, a tap picks another, Copy; a tap opens a folder; Copy here"
 
+# on a phone, coming back up out of a folder: it's lit softly, not picked,
+# so the next tap opens (Music opened, Back, then Pictures tapped: opened)
+CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH CABRIDER_TELL=1 \
+	CABBY_GUI_SCRIPT="wait 100; press 1 150 110; wait 50; key escape; wait 50; $(shot phone-back) press 1 310 110; wait 50; close" \
+	"$RIDER" >"$WORK/log" 2>&1 || fail "the window, on a phone, back"
+grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: back up out of Music, Pictures tapped: opened, not picked ($(cat "$WORK/log"))"
+ok "on a phone: back up out of a folder, it's lit softly, and the next tap opens"
+
 # ---- network drives reached directly (as on a phone: the shares library),
 # on a share of Samba's own (if smbd is here, as root, and libsmb2):
 # everything on it copied down to the phone's folder, then Music's copied

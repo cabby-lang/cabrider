@@ -137,7 +137,14 @@ bool thumbs.text_page const str &Path, const str &Out {
 	Page.set_color "#3c4043"
 	int Y = 8
 	int Lines = 0
-	for Line in files.lines Path {
+	// (gone meanwhile, deleted or moved: nothing to show)
+	if !files.exists Path {
+		return false
+	}
+	str Text = files.read Path else {
+		return false
+	}
+	for Line in Text.split "\n" {
 		if Y > H - 14 {
 			break
 		}
