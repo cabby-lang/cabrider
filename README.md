@@ -27,9 +27,11 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
   chat, Cabemu, or another CabRider, which moves them as a drag inside one
   window does (**Ctrl** held: copies them). Wayland only,
   with Cabby 1.91.0; Cabpatch needs its drag and drop too.
-- **Icons from the theme**, if you'd like them: the icon theme GTK is set
-  to (Papirus, say) for files by their kind, folders and places, and
-  programs in the menu. Chosen in the folder's menu, and kept.
+- **Icons from the theme**: the icon theme Cabby or GTK is set to
+  (Papirus, say), or the system's own (Adwaita, say) if none is chosen,
+  for files by their kind, folders and places, and programs in the menu.
+  With no theme at all (a phone), CabRider's own. Turned off in the
+  folder's menu, if you'd rather have its own, and kept.
 - **Back and forward, and a path bar** of the folders you're in, each one
   a click away.
 - **Folders first, then files, alphabetical**, as a person reads them:
@@ -70,11 +72,13 @@ In the trash, **Put back** puts things back where they came from.
 
 Network drives are connected with GIO (`gio mount`), as GNOME's file
 managers do it, so a drive connected in one is connected in the others.
-Type an address (`smb://nas/Shared`, `sftp://me@server/home`) into the
-drives card and press Enter; it's kept there for next time. A drive that
-asks who you are gets a Name and a Password field (Tab between them,
-Enter connects): they're given to gio as it asks for them, and the
-password is kept nowhere (your keyring's is used if it has one). When a
+Under **Add a drive** in the drives card, type an address
+(`smb://nas/Shared`, `sftp://me@server/home`; `nas/Shared` is taken as
+SMB's) and press Connect (or Enter); it's kept there for next time. The
+Name and Password fields under it are for a drive that asks who you are
+(Tab between the fields): fill them in first, or the card asks when the
+drive does. They're given to gio as it asks for them, and the password
+is kept nowhere (your keyring's is used if it has one). When a
 drive can't be reached, the card says why, in gio's words. It needs gio
 and gvfs (`gvfs-backends` on Debian, `gvfs-smb` on Arch for SMB). The system's own network drives (NFS, SMB, SSHFS or WebDAV in
 `/etc/fstab`, and any mounted now) are in the card too, by the folder
@@ -160,7 +164,8 @@ cabpatch.rule "cabrider", "borderless"
 - **The phone's own files.** The first time it starts, Android asks in its settings whether CabRider may see every file. Once you say yes, it opens in the phone's storage, with its folders down the side: Download, Documents, Music, Pictures, DCIM and Movies.
 - **Network drives, built in.** A phone can't mount a drive, so CabRider reaches SMB shares (a NAS, Windows, Samba) directly. The drives card at the foot of the side connects to `smb://nas/Music`, or to `smb://nas` to show the server's shares as folders. A drive that asks for a name and password says so, and they're kept in the phone's keystore for next time. Its folders are browsed like the phone's own.
 - **Copying both ways.** Copy (or cut) on the phone and paste on a drive, or the other way round, a folder and all. The copying goes on in the background, saying how far it's got. A file on a drive opens by being copied down first. Renaming, new folders and Delete work on a drive too. A drive has no trash, so Delete there asks twice.
-- **Fingers.** A tap picks and a double tap opens. The phone's Back goes up a folder.
+- **Fingers.** A tap opens a file, or goes into a folder. A long press picks one and starts picking: each tap then picks another (or lets it go), and a bar at the foot says how many, with Copy, Move, Rename, Delete and More (the rest of the menu), All, and ✕ to let them all go. Copy or Move, then go where they're to go and press Copy here (or Move here). A long press on empty space is the folder's menu (Paste, New folder...). The phone's Back lets go of what's picked, or goes up a folder.
+- **Typing.** The phone's keyboard comes up for the drives card's fields (the card moves to the top, above it), the search, and a name being changed.
 
 On a computer, network drives go through GIO as before (mounted, so other programs see them too). `CABRIDER_DIRECT=1` reaches them directly instead, as a phone does.
 

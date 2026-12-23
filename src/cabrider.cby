@@ -69,6 +69,8 @@ const int POPUP = 12
 const int FILES = 13
 const int MENU_ITEM = 14
 const int LOGIN_FIELD = 15   // the drive's name or password field (1, 2)
+const int CONNECT = 16       // the drives card's Connect
+const int PICKING = 17       // a phone's bar for what's picked: its buttons (Action)
 
 // a part of the window that does something: where it is, and what it is
 struct zone {
@@ -299,7 +301,9 @@ object rider : gui.window {
 	str Address              // typed into the drives card
 	str DriveNote
 	bool AskLogin            // the drive asked for a name and password: fields for them
-	int LoginField           // what's typed into: 0 the address, 1 the name, 2 the password
+	int LoginField           // what's typed into: 0 the address, 1 the name, 2 the password (-1: none yet)
+	bool SearchTapped        // a phone's search box tapped: its keyboard up
+	bool KeysUp              // the phone's keyboard asked for (set_typing)
 	str LoginUser
 	str LoginPassword        // (sent only to gio's input, as it asks; never kept or logged)
 	str GioSaid              // gio's last complaint (its error output)
@@ -403,13 +407,14 @@ object rider : gui.window {
 		// them about is the mouse's)
 		if Phone {
 			C.on_pan panned
+			C.on_hold held_down
 		}
 		// (a phone's shape, for the tests' pictures of it)
 		if Phone && !gui.one_window {
 			set_size 412, 860
 		}
 		Places = Phone ? phone_places(phone_root) : places
-		ThemeIcons = setting("icons") == "theme"
+		ThemeIcons = setting("icons") != "own"    // (the theme's, where there's one)
 		Thumbnails = setting("thumbnails") != "no"
 		// (hidden files, and the folder it opens in: as Cabsettings' Programs page sets them too)
 		str ShowHidden = setting "hidden"
@@ -1622,7 +1627,7 @@ object rider : gui.window {
 		Address = ""
 		DriveNote = ""
 		AskLogin = false
-		LoginField = 0
+		LoginField = Phone ? -1 : 0
 		LoginUser = ""
 		LoginPassword = ""
 		Drives = drives.kept
@@ -1746,6 +1751,28 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	// the drives card's Connect (or Enter): the address typed (with an
+	// address like nas/share, smb:// before it); or, with none, the drive
+	// that asked for a name and password
+	void connect_typed {
+		str To = Address.length == 0 && AskLogin ? LoginFor.copy : Address.trim
+		if To.length == 0 {
+			DriveNote = "Type its address first"
+			LoginField = 0
+			return
+		}
+		if !To.contains("://") {
+			To = (To.starts_with("//") ? "smb:" : "smb://") + To
+			Address = To.copy
+		}
+		if !drives.is_address(To) && !To.starts_with("smb://") {
+			DriveNote = "That isn't an address CabRider can reach"
+			return
+		}
+		LoginField = Phone ? -1 : LoginField
+		connect To
+	}
+
 	void connect const str &To {
 		if Direct && To.starts_with("smb://") {
 			connect_direct drives.plain(To)
@@ -1757,7 +1784,7 @@ object rider : gui.window {
 		Connecting = drives.plain To
 		DriveNote = "Connecting…"
 		GioSaid = ""
-		if !AskLogin {
+		if !AskLogin && LoginUser.length == 0 && LoginPassword.length == 0 {
 			// (with nothing to read: a drive that asks for a password fails,
 			// not waits, and says so; then its name and password are asked for)
 			Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>&1"
@@ -1880,10 +1907,11 @@ object rider : gui.window {
 			return
 		}
 		str Root = remote.root Address
-		str User = AskLogin ? LoginUser.copy : ""
-		str Password = AskLogin ? LoginPassword.copy : ""
+		bool Typed = AskLogin || LoginUser.length > 0 || LoginPassword.length > 0
+		str User = Typed ? LoginUser.copy : ""
+		str Password = Typed ? LoginPassword.copy : ""
 		// (one kept: its name and password)
-		if !AskLogin {
+		if !Typed {
 			str Kept = keyring_login Root
 			long Tab = Kept.find "\t"
 			if Tab >= 0 {
@@ -1909,7 +1937,7 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
-		if AskLogin && secrets.can_use_keyring {
+		if Typed && secrets.can_use_keyring {
 			secrets.keep_in_keyring "cabrider", "drive " + Root, User + "\t" + Password
 		}
 		AskLogin = false
@@ -2123,6 +2151,14 @@ object rider : gui.window {
 
 	void tick {
 		Ticks++
+		// (a phone's keyboard: up while something's typed into)
+		if Phone {
+			bool Want = (DrivesOpen && LoginField >= 0) || Renaming >= 0 || SearchTapped || (Choosing && Saving)
+			if Want != KeysUp {
+				KeysUp = Want
+				C.set_typing Want
+			}
+		}
 		thumbnails_tick
 		if Finder.Going {
 			if Finder.step {
@@ -3232,7 +3268,105 @@ object rider : gui.window {
 		return H + 12.0
 	}
 
+	// ---- a phone's bar for what's picked: how many, and what can be done
+	// with them (a long press picks the first; each tap then picks another)
+
+	bool picking_bar {
+		return Phone && !Choosing && Held.length == 0 && picked_count > 0
+	}
+
+	void draw_picking {
+		int N = picked_count
+		double X0 = (double)(SIDE + look.gap_px) + 8.0
+		double W = (double)C.width - X0 - 8.0
+		double H = 112.0
+		double Y0 = (double)C.height - 8.0 - H
+		str Edge = edge
+		look.card_edged C, X0, Y0, W, H, Edge
+		add_zone X0, Y0, W, H, POPUP, 0, ""
+		// what's picked: ✕ (none), how many, All
+		pick_button X0 + 6.0, Y0 + 6.0, 40.0, "", "none"
+		look.icon C, "close", X0 + 14.0, Y0 + 14.0, 24.0, TEXT
+		C.set_font "Sans Bold 15"
+		C.set_color TEXT
+		C.write X0 + 54.0, Y0 + 15.0, N.text + " selected"
+		C.set_font "Sans 14"
+		str AllWords = N == (int)Shown.length ? "None" : "All"
+		double Aw = C.text_width(AllWords) + 28.0
+		pick_button X0 + W - 6.0 - Aw, Y0 + 6.0, Aw, AllWords, N == (int)Shown.length ? "none" : "all"
+		// what can be done: Copy, Move, Rename (one), Delete, More
+		list str Words = {"Copy", "Move", "Rename", "Delete", "More"}
+		list str Actions = {"copy", "move", "rename", "delete", "more"}
+		double Bw = (W - 12.0) / 5.0
+		double By = Y0 + 52.0
+		for i in Words.length {
+			double Bx = X0 + 6.0 + Bw * (double)i
+			bool Can = Actions[i] != "rename" || N == 1
+			pick_button Bx, By, Bw, "", Can ? Actions[i] : ""
+			str Ink = Can ? (Actions[i] == "delete" ? DANGER.copy : TEXT.copy) : FAINT.copy
+			double Ix = Bx + Bw / 2.0 - 11.0
+			C.set_color Ink
+			C.set_line_width 2.0
+			if Actions[i] == "copy" {
+				C.path Ix, By + 2.0, 0.9167, "M8 8h12v12H8z M16 8V4H4v12h4"
+			} else if Actions[i] == "move" {
+				C.path Ix, By + 2.0, 0.9167, "M3 6h6l2 2h10v11H3z M9 13.5h8 M14 10.5l3 3-3 3"
+			} else if Actions[i] == "rename" {
+				C.path Ix, By + 2.0, 0.9167, "M4 20h4L19 9l-4-4L4 16z M13 7l4 4"
+			} else if Actions[i] == "delete" {
+				look.icon C, "trash", Ix, By + 2.0, 22.0, Ink
+			} else {
+				C.set_line_width 3.0
+				C.path Ix, By + 2.0, 0.9167, "M5 12h.5M12 12h.5M19 12h.5"
+			}
+			C.set_font "Sans 12"
+			C.set_color Ink
+			look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
+		}
+	}
+
+	// a button of the picking bar (with words, or "" for drawn over it)
+	void pick_button double X, double Y, double W, const str &Words, const str &Action {
+		double H = Words.length > 0 ? 40.0 : 52.0
+		if Words.length > 0 {
+			C.set_color FIELD
+			C.fill_round_rectangle X, Y, W, H, look.control_radius
+			C.set_color TEXT
+			look.write_centered C, X + W / 2.0, Y + 11.0, Words
+		}
+		if Action.length > 0 {
+			add_zone X, Y, W, H, PICKING, 0, Action
+			C.part "button", Words.length > 0 ? Words : Action, X, Y, W, H
+		}
+	}
+
+	// a button of the picking bar, tapped
+	void do_picking const str &Action {
+		if Action == "none" {
+			pick_none
+		} else if Action == "all" {
+			pick_all
+		} else if Action == "copy" || Action == "move" {
+			hold Action == "move"
+			pick_none
+		} else if Action == "rename" {
+			start_rename
+		} else if Action == "delete" {
+			if trash.holds(Here) && !searching {
+				delete_for_good
+			} else {
+				delete_picked
+			}
+		} else if Action == "more" {
+			open_menu_at (double)C.width - 8.0 - (double)MENU_WIDTH, (double)C.height - 130.0
+		}
+	}
+
 	void draw_status {
+		if picking_bar {
+			draw_picking
+			return
+		}
 		str Says = ""
 		str More = ""
 		list str Words
@@ -3257,8 +3391,8 @@ object rider : gui.window {
 			if picked_count == 0 && Held.length == 0 && Note.length == 0 && !Choosing {
 				return
 			}
-			W = 260.0
-			X0 = (double)C.width - 12.0 - W
+			W = Phone ? (double)C.width - (double)(SIDE + look.gap_px) - 16.0 : 260.0
+			X0 = (double)C.width - (Phone ? 8.0 : 12.0) - W
 			Y0 = (double)C.height - 12.0 - H
 			str Edge = edge
 			look.card_edged C, X0, Y0, W, H, Edge
@@ -3427,12 +3561,20 @@ object rider : gui.window {
 		}
 	}
 
-	// the network drives: a card floating over the rest, by their icon
+	// the network drives: a card floating over the rest, by their icon:
+	// those known (and the system's), then one to add, its address, the
+	// name and password it may ask, and Connect
 	void draw_drives {
-		double W = 340.0
-		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 50.0 + 12.0 + (AskLogin ? 92.0 : 0.0)
+		double Wide = (double)C.width - (double)(SIDE + look.gap_px + 4) - 8.0
+		double W = Wide < 380.0 ? Wide : 380.0
+		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 30.0 + 46.0 * 3.0 + 48.0 + 12.0
 		double X0 = (double)(SIDE + look.gap_px + 4)
 		double Y0 = (double)C.height - 8.0 - H
+		// (on a phone, typed into: at the top, above its keyboard)
+		if Phone && LoginField >= 0 {
+			Y0 = 56.0
+		}
+		Y0 = Y0 < 8.0 ? 8.0 : Y0
 		// its shadow, then the card
 		C.set_color "#00000040"
 		C.fill_round_rectangle X0 + 2.0, Y0 + 8.0, W, H, look.card_radius + 4.0
@@ -3444,18 +3586,11 @@ object rider : gui.window {
 		C.set_font "Sans Bold 11"
 		C.set_color SUBTEXT
 		C.write X + 6.0, Y + 6.0, "NETWORK DRIVES"
-		if DriveNote.length > 0 {
-			C.set_font "Sans 12"
-			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
-			// (beside the title, as much as fits)
-			str Fits = look.fitted C, DriveNote, W - 160.0
-			C.write X0 + W - 18.0 - C.text_width(Fits), Y + 5.0, Fits
-		}
 		Y += 30.0
 		if Drives.length == 0 {
 			C.set_font "Sans 13"
 			C.set_color SUBTEXT
-			C.write X + 10.0, Y + 17.0, "None yet: type an address below"
+			C.write X + 10.0, Y + 17.0, "None yet: add one below"
 			Y += 52.0
 		}
 		for i in Drives.length {
@@ -3479,49 +3614,63 @@ object rider : gui.window {
 			add_zone X, Y, W - 24.0, 52.0, DRIVE, (int)i, ""
 			Y += 52.0
 		}
-		// an address to connect to
-		Y += 6.0
-		C.set_color FIELD
-		C.fill_round_rectangle X, Y, W - 24.0, 40.0, look.control_radius
-		C.set_font "Sans 13"
-		if Address.length > 0 {
-			C.set_color TEXT
-			str Text = look.fitted C, Address, W - 60.0
-			C.write X + 12.0, Y + 11.0, Text
-			if LoginField == 0 {
-				C.fill_rectangle X + 13.0 + C.text_width(Text), Y + 10.0, 2, 20
-			}
-		} else {
-			C.set_color SUBTEXT
-			C.write X + 12.0, Y + 11.0, "smb://, sftp:// or nfs:// address"
-		}
-		add_zone X, Y, W - 24.0, 40.0, ADDRESS, 0, ""
-		if !AskLogin {
-			return
-		}
-		// the name and password it asks for (Tab between them, Enter connects)
-		for F in 2 {
-			Y += 46.0
-			int Which = (int)F + 1
+		// one to add: its address, and the name and password it may ask
+		Y += 8.0
+		C.set_font "Sans Bold 11"
+		C.set_color SUBTEXT
+		C.write X + 6.0, Y + 4.0, AskLogin ? "IT ASKS FOR A NAME AND PASSWORD" : "ADD A DRIVE"
+		Y += 22.0
+		str Hint = Direct ? "smb://server/share" : "smb://, sftp:// or nfs:// address"
+		for F in 3 {
+			int Which = (int)F
 			C.set_color FIELD
 			C.fill_round_rectangle X, Y, W - 24.0, 40.0, look.control_radius
 			if Which == LoginField {
 				C.set_color ACCENT
-				C.set_line_width 1.0
-				C.round_rectangle X + 0.5, Y + 0.5, W - 25.0, 39.0, look.control_radius
+				C.set_line_width 1.5
+				C.round_rectangle X + 0.75, Y + 0.75, W - 25.5, 38.5, look.control_radius
 			}
-			str Value = Which == 1 ? LoginUser.copy : "•".repeat(LoginPassword.length)
+			str Value = Which == 0 ? Address.copy : (Which == 1 ? LoginUser.copy : "•".repeat(LoginPassword.length))
 			C.set_font "Sans 13"
+			str Shown = ""
 			if Value.length > 0 {
 				C.set_color TEXT
-				C.write X + 12.0, Y + 11.0, Value
+				Shown = look.fitted C, Value, W - 60.0
+				C.write X + 12.0, Y + 11.0, Shown
 			} else {
 				C.set_color SUBTEXT
-				C.write X + 12.0, Y + 11.0, Which == 1 ? "Name" : "Password"
+				C.write X + 12.0, Y + 11.0, Which == 0 ? Hint : (Which == 1 ? "Name (if it asks)" : "Password (if it asks)")
 			}
-			add_zone X, Y, W - 24.0, 40.0, LOGIN_FIELD, Which, ""
-			C.part "entry", Which == 1 ? "Name" : "Password", X, Y, W - 24.0, 40.0
+			if Which == LoginField {
+				C.set_color ACCENT
+				C.fill_rectangle X + 13.0 + (Value.length > 0 ? C.text_width(Shown) : 0.0), Y + 10.0, 1.5, 20.0
+			}
+			if Which == 0 {
+				add_zone X, Y, W - 24.0, 40.0, ADDRESS, 0, ""
+				C.part "entry", "Address", X, Y, W - 24.0, 40.0
+			} else {
+				add_zone X, Y, W - 24.0, 40.0, LOGIN_FIELD, Which, ""
+				C.part "entry", Which == 1 ? "Name" : "Password", X, Y, W - 24.0, 40.0
+			}
+			Y += 46.0
 		}
+		// what it said (connecting, or why not), and Connect
+		Y += 2.0
+		if DriveNote.length > 0 {
+			C.set_font "Sans 12"
+			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
+			C.write X + 6.0, Y + 11.0, look.fitted(C, DriveNote, W - 150.0)
+		}
+		bool Can = Address.length > 0 || (AskLogin && LoginFor.length > 0)
+		C.set_font "Sans Bold 13"
+		double Bw = C.text_width("Connect") + 36.0
+		double Bx = X0 + W - 12.0 - Bw
+		C.set_color Can ? ACCENT : FIELD
+		C.fill_round_rectangle Bx, Y, Bw, 36.0, look.control_radius
+		C.set_color Can ? ON_ACCENT : SUBTEXT
+		C.write Bx + 18.0, Y + 9.0, "Connect"
+		add_zone Bx, Y, Bw, 36.0, CONNECT, 0, ""
+		C.part "button", "Connect", Bx, Y, Bw, 36.0
 	}
 
 	// ---- the mouse
@@ -3635,6 +3784,25 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	// a finger held on a thing (a phone's long press): picking begins with
+	// it; held on the folder (not a thing), its menu (Paste, New folder...)
+	void held_down {
+		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
+		if Z < 0 || MenuOpen || DrivesOpen || Renaming >= 0 {
+			return
+		}
+		if Zones[Z].Kind == ITEM {
+			int I = Zones[Z].Index
+			Picked[I] = true
+			Cursor = I
+			Anchor = I
+			Sure = false
+		} else if Zones[Z].Kind == FILES {
+			open_menu_at (double)C.mouse_x, (double)C.mouse_y
+		}
+		C.redraw
+	}
+
 	void right_clicked {
 		if Renaming >= 0 {
 			finish_rename
@@ -3680,7 +3848,7 @@ object rider : gui.window {
 			PressY = C.mouse_y
 		}
 		// the drives card closes when anything but it is clicked
-		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS || Kind == LOGIN_FIELD
+		bool InDrives = Kind == POPUP || Kind == DRIVE || Kind == ADDRESS || Kind == LOGIN_FIELD || Kind == CONNECT
 		if DrivesOpen && !InDrives {
 			DrivesOpen = false
 			if Kind == NETWORK {
@@ -3691,6 +3859,14 @@ object rider : gui.window {
 			LoginField = 0
 		} else if Kind == LOGIN_FIELD {
 			LoginField = Index
+		} else if DrivesOpen && (Kind == POPUP || Kind == DRIVE) {
+			LoginField = Phone ? -1 : LoginField
+		}
+		SearchTapped = Phone && Kind == SEARCH_BOX
+		if Kind == CONNECT {
+			connect_typed
+		} else if Kind == PICKING {
+			do_picking Action
 		}
 		if Kind == BACK {
 			go_back
@@ -3756,8 +3932,21 @@ object rider : gui.window {
 	}
 
 	// a click on a thing: picks it (Ctrl: as well; Shift: and those between),
-	// a double click opens it
+	// a double click opens it. On a phone, a tap opens it (a folder: in
+	// it), unless things are being picked (a long press began it): then
+	// it's picked, or let go
 	void click_item int I {
+		if Phone {
+			if picked_count > 0 {
+				Picked[I] = !Picked[I]
+				Cursor = I
+			} else {
+				pick_only I
+				open_picked
+			}
+			Sure = false
+			return
+		}
 		if C.clicks == 2 {
 			pick_only I
 			open_picked
@@ -3829,6 +4018,7 @@ object rider : gui.window {
 		} else if K == "ctrl+shift+n" || K == "ctrl+N" {
 			new_folder
 		} else if K == "escape" {
+			SearchTapped = false
 			if searching {
 				Typed = ""
 				search_again
@@ -3893,19 +4083,22 @@ object rider : gui.window {
 	}
 
 	void typed_in_drives const str &K {
+		if LoginField < 0 && (is_letter(K) || K == "backspace") {
+			LoginField = 0
+		}
 		if K == "escape" {
 			DrivesOpen = false
 			LoginPassword = ""
-		} else if K == "tab" && AskLogin {
+		} else if K == "tab" {
 			LoginField = (LoginField + 1) % 3
+		} else if K == "shift+tab" {
+			LoginField = (LoginField + 2) % 3
 		} else if K == "enter" {
 			if AskLogin && LoginField == 1 {
 				LoginField = 2
 				return
 			}
-			// (the address typed; or, with none, the drive that asked)
-			str To = Address.length == 0 && AskLogin ? LoginFor.copy : Address.copy
-			connect To
+			connect_typed
 		} else if K == "backspace" {
 			if LoginField == 1 {
 				LoginUser = without_last LoginUser
