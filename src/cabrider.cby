@@ -498,7 +498,13 @@ object rider : gui.window {
 		if Here == "/" || remote.is(Here) || !listing.can_open(Here) {
 			return 0
 		}
-		directory Up = directories.open listing.parent(Here)
+		// (a folder whose own folder can't be looked in: a phone's
+		// /storage/emulated/0, in /storage/emulated)
+		str Parent = listing.parent Here
+		if !listing.can_open(Parent) {
+			return 0
+		}
+		directory Up = directories.open Parent
 		str Name = listing.name_of Here
 		if !Up.has(Name) {
 			return 0
