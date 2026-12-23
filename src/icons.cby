@@ -62,6 +62,34 @@ str icons.chosen_theme {
 	return ""
 }
 
+// the themes a system has when none is chosen: the default theme's
+// (index.theme of "default", as some systems have it), then GNOME's and KDE's
+list str icons.system_defaults {
+	list str Names
+	for Base in icons.bases {
+		str Index = Base + "/default/index.theme"
+		if files.exists Index {
+			for Line in files.lines Index {
+				if Line.starts_with "Inherits=" {
+					for Parent in Line[9 to].split "," {
+						str P = Parent.trim
+						if P.length > 0 && P != "hicolor" && !Names.contains(P) {
+							Names.add P.copy
+						}
+					}
+				}
+			}
+		}
+	}
+	list str Known = {"Adwaita", "breeze"}
+	for K in Known {
+		if !Names.contains(K) {
+			Names.add K.copy
+		}
+	}
+	return Names
+}
+
 // a theme's folders (in each base where it is), then those of the themes it
 // inherits from, once each, then hicolor's
 list str icons.theme_folders const list str &Bases, const str &Theme {
@@ -163,7 +191,17 @@ object icon_finder {
 		list str Bases = icons.bases
 		str Theme = icons.chosen_theme
 		Folders = icons.theme_folders Bases, Theme
-		Some = Theme.length > 0 && Folders.length > 0
+		Some = Theme.length > 0 && Folders.length > 0 && !Folders[0].ends_with("/hicolor")
+		if !Some {
+			// (none chosen, or not there: the system's own default)
+			for Default in icons.system_defaults {
+				Folders = icons.theme_folders Bases, Default
+				if Folders.length > 0 && !Folders[0].ends_with("/hicolor") {
+					Some = true
+					break
+				}
+			}
+		}
 	}
 
 	// whether there's a theme to take icons from

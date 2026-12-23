@@ -106,7 +106,7 @@ chmod +x "$WORK/gio/gio"
 export GIO_LOG=$WORK/gio.log
 mkdir -p "$HOME/.local/share/cabrider"
 printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
-PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 600; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
+PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 430; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
 grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio: $(cat "$GIO_LOG" 2>/dev/null) $(cat "$WORK/log")"
 ! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
 ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
@@ -117,7 +117,7 @@ mkdir -p "$WORK/mnt/photos" "$WORK/mnt/music"
 printf '//nas/Music %s cifs user,noauto 0 0\n# a comment\n/dev/sda1 / ext4 defaults 0 1\n' "$WORK/mnt/music" >"$WORK/fstab"
 printf 'nas:/photos %s nfs4 rw 0 0\nproc /proc proc rw 0 0\n' "$WORK/mnt/photos" >"$WORK/mounts"
 rm -f "$HOME/.local/share/cabrider/drives"
-CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 580; wait 50;"
+CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 400; wait 50;"
 grep -q "^here: $WORK/mnt/photos$" "$WORK/log" || fail "the system's network drives, and one mounted, gone to: $(cat "$WORK/log")"
 ok "the system's network drives (fstab's, and those mounted), listed; one mounted, gone to"
 
@@ -167,8 +167,9 @@ run_in "$D" "drop 1 318 126 $WORK/outside.txt; wait 50"
 [ -f "$D/Songs/outside.txt" ] && [ -f "$WORK/outside.txt" ] || fail "a file from another program dropped on Songs: copied there"
 ok "a file from another program, dropped on a folder: copied into it"
 
-# a theme (as Papirus is), chosen in GTK's settings: the folder's menu, its
-# last line, Icons from the theme, kept
+# a theme (as Papirus is), chosen in GTK's settings: its icons, as they're
+# shown unless you'd rather not (the folder's menu, its last line, Icons from
+# the theme: off, and kept so)
 THEME=$HOME/.local/share/icons/Fake/48x48
 mkdir -p "$THEME/mimetypes" "$THEME/places"
 printf '[Icon Theme]\nName=Fake\nDirectories=48x48/mimetypes,48x48/places\n' >"$HOME/.local/share/icons/Fake/index.theme"
@@ -176,9 +177,9 @@ printf '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect wid
 printf '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="#a6e3a1"/></svg>' >"$THEME/places/folder.svg"
 mkdir -p "$HOME/.config/gtk-3.0"
 printf '[Settings]\ngtk-icon-theme-name=Fake\n' >"$HOME/.config/gtk-3.0/settings.ini"
-run_in "$D" "right 1 500 500; key end; key enter; wait 50; $(shot themed)"
-grep -q '^icons theme$' "$HOME/.config/cabrider/settings" || fail "Icons from the theme: kept in its settings"
-ok "Icons from the theme: chosen in the folder's menu, and kept"
+run_in "$D" "wait 50; $(shot themed) right 1 500 500; key end; key enter; wait 50; $(shot own-icons)"
+grep -q '^icons own$' "$HOME/.config/cabrider/settings" || fail "Icons from the theme: turned off, and kept in its settings"
+ok "Icons from the theme: as they're shown, turned off in the folder's menu, and kept"
 
 # files shown as they look: a PDF's first page, a picture, the start of a
 # text file, made on a thread of their own and kept in the cache (pause:
@@ -223,6 +224,20 @@ grep -q '^open text/plain fakeviewer.desktop$' "$HOME/.config/cabrider/settings"
 run_in "$B" "press 1 318 126; key enter; pause 500;"
 grep -q "fakeviewer $B/d.txt" "$WORK/opened" || fail "Enter: d.txt opened with the program chosen for its kind ($(cat "$WORK/opened"))"
 ok "Open with: the program for its kind first, Another program… lists those that say they open it, and the one chosen is kept"
+
+# ---- on a phone (a pretend one): a tap opens, a long press begins picking
+# and each tap then picks another; the bar's Copy, a folder tapped open,
+# and Copy here. (Music, Pictures, notes.txt: Music held, notes.txt tapped)
+PH=$WORK/phone-taps
+mkdir -p "$PH/Music" "$PH/Pictures"
+printf 'Scales\n' >"$PH/Music/scales.txt"
+printf 'Notes\n' >"$PH/notes.txt"
+CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH CABRIDER_TELL=1 \
+	CABBY_GUI_SCRIPT="wait 100; hold 1 150 110; wait 50; press 1 150 220; wait 50; $(shot phone-picked) press 1 110 810; wait 50; press 1 310 110; wait 50; $(shot phone-copying) press 1 128 788; pause 500; wait 100; $(shot phone-copied) close" \
+	"$RIDER" >"$WORK/log" 2>&1 || fail "the window, on a phone"
+grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: a folder tapped, opened: $(cat "$WORK/log")"
+[ -f "$PH/Pictures/notes.txt" ] && [ -f "$PH/Pictures/Music/scales.txt" ] || fail "on a phone: Music and notes.txt picked (a long press, a tap), copied into Pictures: $(ls -R "$PH")"
+ok "on a phone: a long press picks, a tap picks another, Copy; a tap opens a folder; Copy here"
 
 # ---- network drives reached directly (as on a phone: the shares library),
 # on a share of Samba's own (if smbd is here, as root, and libsmb2):

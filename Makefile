@@ -10,7 +10,7 @@
 #                   network drives reached directly (Cabby's android/README.md
 #                   says what that needs)
 #
-# Needs Cabby 1.111.0 or newer (use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
+# Needs Cabby 1.111.0 or newer (use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
