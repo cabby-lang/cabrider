@@ -180,6 +180,21 @@ run_in "$D" "right 1 500 500; key end; key enter; wait 50; $(shot themed)"
 grep -q '^icons theme$' "$HOME/.config/cabrider/settings" || fail "Icons from the theme: kept in its settings"
 ok "Icons from the theme: chosen in the folder's menu, and kept"
 
+# files shown as they look: a PDF's first page, a picture, the start of a
+# text file, made on a thread of their own and kept in the cache (pause:
+# real time, for them to be made); and turned off in the folder's menu
+T=$HOME/Looks
+mkdir -p "$T"
+cp "$HERE/sample.pdf" "$HERE/chord-chart.png" "$T/"
+printf 'Salve!\nA few lines\nof text.\n' >"$T/notes.txt"
+export XDG_CACHE_HOME=$WORK/cache
+run_in "$T" "wait 100; pause 1500; wait 100; pause 300; wait 50; $(shot thumbnails)"
+Made=$(ls "$XDG_CACHE_HOME/cabrider/thumbnails" 2>/dev/null | grep -c '\.png$' || true)
+[ "$Made" = 3 ] || fail "thumbnails: three made, for the PDF, the picture and the text ($Made)"
+run_in "$T" "right 1 500 500; key end; key up; key enter; wait 50"
+grep -q '^thumbnails no$' "$HOME/.config/cabrider/settings" || fail "Files shown as they look: turned off in the folder's menu, and kept"
+ok "files shown as they look: a PDF's first page, a picture, a text file's start; and turned off"
+
 # a box dragged out over the files: what it touches picked (a.txt and b.txt
 # of four), and Delete takes them
 B=$HOME/Box

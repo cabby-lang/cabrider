@@ -1,0 +1,188 @@
+// thumbs.cby -- what a file looks like, as its icon: a photo shrunk, a
+// PDF's first page, an office document's own little picture of itself
+// (LibreOffice's and Microsoft Office's keep one inside), the start of a
+// text file. Made on a thread of their own, a few at a time, as tiles come
+// into view, and kept in ~/.cache/cabrider/thumbnails, named for the
+// file's place, size and last change: a file changed gets a new one, and a
+// picture already made is only read.
+
+use threads
+use files
+use directories
+use images
+use pdfs
+use archives
+use hashes
+use shell
+
+const int THUMB = 256        // a thumbnail's longer side, in pixels (crisp on a high-density screen, at 2.5 times)
+const long BIGGEST = 80000000 // bytes: a bigger picture's left as its icon (reading it would take too long)
+
+// what kind of thumbnail a file gets: "picture", "pdf", "office", "text",
+// or "" (its icon)
+str thumbs.kind_of const str &Name, long Size {
+	str N = Name.lower
+	if N.ends_with(".png") || N.ends_with(".jpg") || N.ends_with(".jpeg") || N.ends_with(".gif") || N.ends_with(".bmp") || N.ends_with(".svg") {
+		return Size <= BIGGEST ? "picture" : ""
+	}
+	if N.ends_with ".pdf" {
+		return "pdf"
+	}
+	if N.ends_with(".odt") || N.ends_with(".ods") || N.ends_with(".odp") || N.ends_with(".odg") || N.ends_with(".docx") || N.ends_with(".xlsx") || N.ends_with(".pptx") {
+		return "office"
+	}
+	if Size > 2000000 {
+		return ""
+	}
+	if N.ends_with(".txt") || N.ends_with(".md") || N.ends_with(".csv") || N.ends_with(".cby") || N.ends_with(".hby") || N.ends_with(".c") || N.ends_with(".h") || N.ends_with(".py") || N.ends_with(".sh") || N.ends_with(".json") || N.ends_with(".xml") || N.ends_with(".html") || N.ends_with(".css") || N.ends_with(".js") || N.ends_with(".rs") || N.ends_with(".toml") || N.ends_with(".ini") || N.ends_with(".conf") || N.ends_with(".log") || N.ends_with(".tex") || N == "makefile" || N == "license" || N.starts_with("readme") {
+		return "text"
+	}
+	return ""
+}
+
+// where a file's thumbnail is kept (whether or not it's been made)
+str thumbs.file_for const str &Path, long Size, long Changed {
+	return thumbs.folder + "/" + hashes.md5(Path + "\n" + Size.text + "\n" + Changed.text) + ".png"
+}
+
+str thumbs.folder {
+	str Cache = shell.has("XDG_CACHE_HOME") ? shell.get("XDG_CACHE_HOME") : directories.home + "/.cache"
+	return Cache + "/cabrider/thumbnails"
+}
+
+// A thumbnail made (or found already made): its file, and its size in
+// pixels; "" if the file can't be shown so (it's left as its icon).
+str thumbs.make const str &Path, const str &Kind, long Size, long Changed, int &Width, int &Height {
+	str Out = thumbs.file_for Path, Size, Changed
+	if files.exists Out {
+		Width = images.file_width Out
+		Height = images.file_height Out
+		return Width > 0 ? Out : ""
+	}
+	if !directories.exists(thumbs.folder) {
+		directories.make thumbs.folder
+	}
+	str Part = Out + ".part"
+	bool Made = false
+	if Kind == "picture" {
+		images.picture P = images.load_near Path, THUMB, THUMB
+		if !P.is_empty {
+			if P.width > THUMB || P.height > THUMB {
+				images.picture Small = P.scaled_to_fit THUMB, THUMB
+				Small.save Part
+			} else {
+				P.save Part
+			}
+			Made = true
+		}
+	} else if Kind == "pdf" {
+		if pdfs.can_open Path {
+			pdfs.document D = pdfs.open Path
+			if D.pages > 0 {
+				images.picture P = D.page_fitted 0, THUMB, THUMB
+				P.save Part
+				Made = true
+			}
+		}
+	} else if Kind == "office" {
+		Made = thumbs.from_inside Path, Part
+	} else if Kind == "text" {
+		Made = thumbs.text_page Path, Part
+	}
+	if !Made {
+		return ""
+	}
+	files.rename Part, Out
+	Width = images.file_width Out
+	Height = images.file_height Out
+	return Out
+}
+
+// an office document's own picture of itself, from inside it (a zip):
+// LibreOffice's Thumbnails/thumbnail.png, Microsoft Office's
+// docProps/thumbnail.jpeg (kept only when "Save preview picture" was on)
+bool thumbs.from_inside const str &Path, const str &Out {
+	if archives.needs_password Path {
+		return false
+	}
+	list str Names = archives.list Path
+	str Inside = ""
+	for N in Names {
+		if N == "Thumbnails/thumbnail.png" || N == "docProps/thumbnail.jpeg" || N == "docProps/thumbnail.png" {
+			Inside = N.copy
+		}
+	}
+	if Inside.length == 0 {
+		return false
+	}
+	str Bytes = archives.read Path, Inside
+	str Raw = Out + (Inside.ends_with(".jpeg") ? ".jpg" : ".png")
+	files.write Raw, Bytes
+	images.picture P = images.load_near Raw, THUMB, THUMB
+	files.delete Raw
+	if P.is_empty {
+		return false
+	}
+	P.save Out
+	return true
+}
+
+// the start of a text file, as a page: its first lines, small
+bool thumbs.text_page const str &Path, const str &Out {
+	int W = 192
+	int H = 256
+	images.picture Page = images.new W, H
+	Page.fill_with "#ffffff"
+	images.set_font "Mono", 7.0
+	Page.set_color "#3c4043"
+	int Y = 8
+	int Lines = 0
+	for Line in files.lines Path {
+		if Y > H - 14 {
+			break
+		}
+		str Shown = Line.replace "\t", "    "
+		// (as much as fits across)
+		while Shown.length > 0 && images.text_width(Shown) > W - 16 {
+			Shown = Shown[0 to Shown.length - 2]
+		}
+		Page.text 8, Y, Shown
+		Y += 9
+		Lines++
+	}
+	if Lines == 0 {
+		return false
+	}
+	Page.save Out
+	return true
+}
+
+// Makes thumbnails, on a thread of its own: Paths (with each one's kind,
+// size and last change) in, Made out (the thumbnail's file, "" for none)
+// with each one's size in pixels.
+object thumbnailer : threads.worker {
+	list str Paths
+	list str Kinds
+	list long Sizes
+	list long Changes
+	list str Made
+	list int Widths
+	list int Heights
+
+	void work {
+		Made.clear
+		Widths.clear
+		Heights.clear
+		for i in Paths.length {
+			if stopping {
+				return
+			}
+			int W = 0
+			int H = 0
+			str File = thumbs.make Paths[i], Kinds[i], Sizes[i], Changes[i], W, H
+			Made.add File
+			Widths.add W
+			Heights.add H
+		}
+	}
+}

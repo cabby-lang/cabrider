@@ -40,6 +40,7 @@ use shares
 use secrets
 use local apps
 use local icons
+use local thumbs
 use mime
 
 const int TOP = 52           // the path bar's height
@@ -356,6 +357,20 @@ object rider : gui.window {
 	double BoxToX
 	double BoxToY
 	list bool BoxBefore
+	// thumbnails: what files look like, as their icons (thumbs.cby), by
+	// their path and last change: the file ("" for none) and its size;
+	// those wanted, and the few being made
+	bool Thumbnails = true
+	lookup str str ThumbFiles
+	lookup str int ThumbWidths
+	lookup str int ThumbHeights
+	list str ThumbWanted     // keys (path, then its last change) asked for by tiles drawn
+	list str ThumbPaths
+	list str ThumbKinds
+	list long ThumbSizes
+	list long ThumbChanges
+	thumbnailer Maker
+	bool Making
 
 	void build {
 		set_title "CabRider"
@@ -395,6 +410,7 @@ object rider : gui.window {
 		}
 		Places = Phone ? phone_places(phone_root) : places
 		ThemeIcons = setting("icons") == "theme"
+		Thumbnails = setting("thumbnails") != "no"
 		// (hidden files, and the folder it opens in: as Cabsettings' Programs page sets them too)
 		str ShowHidden = setting "hidden"
 		Hidden = ShowHidden == "yes" || ShowHidden == "true"
@@ -422,6 +438,7 @@ object rider : gui.window {
 			Forward.clear
 		}
 		Here = Folder.copy
+		forget_thumbnails
 		Typed = ""
 		Finder.begin "", ""
 		Scroll = 0
@@ -916,6 +933,9 @@ object rider : gui.window {
 		} else if Action == "icons" {
 			ThemeIcons = !ThemeIcons
 			keep_setting "icons", ThemeIcons ? "theme" : "own"
+		} else if Action == "thumbnails" {
+			Thumbnails = !Thumbnails
+			keep_setting "thumbnails", Thumbnails ? "yes" : "no"
 		}
 	}
 
@@ -983,6 +1003,7 @@ object rider : gui.window {
 			menu_add "Select all", "all", "Ctrl+A", Shown.length > 0, false
 			menu_line
 			menu_add "Show hidden files", "hidden", "Ctrl+H", true, Hidden
+			menu_add "Files shown as they look", "thumbnails", "", true, Thumbnails
 			bool Has = Icons.has_theme
 			menu_add Has ? "Icons from the theme" : "Icons from the theme (none set)", "icons", "", Has, ThemeIcons
 			return
@@ -2096,6 +2117,7 @@ object rider : gui.window {
 
 	void tick {
 		Ticks++
+		thumbnails_tick
 		if Finder.Going {
 			if Finder.step {
 				show_found
@@ -2337,6 +2359,157 @@ object rider : gui.window {
 		}
 		str Type = mime.of_name Shown[I].Name
 		return Icons.for_type Type
+	}
+
+	// ---- thumbnails (thumbs.cby): drawn as a tile's icon once made; asked
+	// for as tiles are drawn, and made a few at a time, on a thread of
+	// their own
+
+	str thumb_key int I {
+		return Shown[I].Path + "\n" + Shown[I].Changed.text
+	}
+
+	// a thing's thumbnail, drawn in a Size square at X, Y: false if it has
+	// none (yet: it's asked for), and its icon's drawn instead
+	bool draw_thumbnail int I, double X, double Y, double Size {
+		if !Thumbnails || on_a_network(Here) {
+			return false
+		}
+		str Kind = thumbs.kind_of Shown[I].Name, Shown[I].Size
+		if Kind.length == 0 {
+			return false
+		}
+		str Key = thumb_key I
+		if !ThumbFiles.contains(Key) {
+			want_thumbnail Key
+			return false
+		}
+		str File = ThumbFiles[Key].copy
+		if File.length == 0 {
+			return false
+		}
+		double Tw = (double)ThumbWidths[Key]
+		double Th = (double)ThumbHeights[Key]
+		if Tw <= 0.0 || Th <= 0.0 {
+			return false
+		}
+		double K = Size / (Tw > Th ? Tw : Th)
+		double Dw = Tw * K
+		double Dh = Th * K
+		double Dx = X + (Size - Dw) / 2.0
+		double Dy = Y + (Size - Dh) / 2.0
+		C.image_fitted Dx, Dy, Dw, Dh, File
+		// (a page, or a photo: edged, as a page on a desk; a picture
+		// with see-through parts, an icon's, as it is)
+		if Kind != "picture" || !Shown[I].Name.lower.ends_with(".png") && !Shown[I].Name.lower.ends_with(".svg") {
+			C.set_color BORDER
+			C.set_line_width 1.0
+			C.rectangle Dx - 0.5, Dy - 0.5, Dw + 1.0, Dh + 1.0
+		}
+		return true
+	}
+
+	// a thumbnail asked for (unless it already is, or it's being made)
+	void want_thumbnail const str &Key {
+		if has_text ThumbWanted, Key {
+			return
+		}
+		if Making {
+			for i in ThumbPaths.length {
+				if ThumbPaths[i] + "\n" + ThumbChanges[i].text == Key {
+					return
+				}
+			}
+		}
+		ThumbWanted.add Key.copy
+	}
+
+	// the thumbnails wanted, made, a few at a time; those made, shown
+	void thumbnails_tick {
+		if Making {
+			if !Maker.is_done {
+				return
+			}
+			Maker.wait
+			Making = false
+			for i in ThumbPaths.length {
+				str Key = ThumbPaths[i] + "\n" + ThumbChanges[i].text
+				ThumbFiles[Key] = i < Maker.Made.length ? Maker.Made[i].copy : ""
+				ThumbWidths[Key] = i < Maker.Widths.length ? Maker.Widths[i] : 0
+				ThumbHeights[Key] = i < Maker.Heights.length ? Maker.Heights[i] : 0
+			}
+			C.redraw
+		}
+		if ThumbWanted.length == 0 {
+			return
+		}
+		ThumbPaths.clear
+		ThumbKinds.clear
+		ThumbSizes.clear
+		ThumbChanges.clear
+		list str Later
+		list str Wanted = ThumbWanted.copy
+		for Key in Wanted {
+			if ThumbFiles.contains Key {
+				continue
+			}
+			int At = -1
+			for i in Shown.length {
+				if thumb_key((int)i) == Key {
+					At = (int)i
+				}
+			}
+			if At < 0 {
+				continue   // (gone from what's shown)
+			}
+			if ThumbPaths.length >= 6 {
+				Later.add Key.copy
+				continue
+			}
+			ThumbPaths.add Shown[At].Path.copy
+			ThumbKinds.add thumbs.kind_of(Shown[At].Name, Shown[At].Size)
+			ThumbSizes.add Shown[At].Size
+			ThumbChanges.add Shown[At].Changed
+		}
+		ThumbWanted = Later
+		if ThumbPaths.length == 0 {
+			return
+		}
+		Maker.Paths = ThumbPaths.copy
+		Maker.Kinds = ThumbKinds.copy
+		Maker.Sizes = ThumbSizes.copy
+		Maker.Changes = ThumbChanges.copy
+		Maker.start
+		Making = true
+	}
+
+	// leaving a folder: its thumbnails' pixels let go of (they're kept in
+	// the cache, to read again next time)
+	void forget_thumbnails {
+		for File in ThumbFiles.values {
+			if File.length > 0 {
+				gui.forget_picture File
+			}
+		}
+		ThumbFiles.clear
+		ThumbWidths.clear
+		ThumbHeights.clear
+		ThumbWanted.clear
+	}
+
+	// a PDF's or an office document's thumbnail, for the preview card ("" if
+	// it hasn't one, or hasn't yet: asked for)
+	str preview_thumbnail int I {
+		str Kind = thumbs.kind_of Shown[I].Name, Shown[I].Size
+		if Kind != "pdf" && Kind != "office" || !Thumbnails {
+			return ""
+		}
+		str Key = thumb_key I
+		if !ThumbFiles.contains(Key) {
+			want_thumbnail Key
+			return ""
+		}
+		return ThumbFiles[Key].copy
 	}
 
 	// a thing's icon, Size across, its top left at X, Y
@@ -2668,7 +2841,9 @@ object rider : gui.window {
 		bool Folder = Shown[I].Folder
 		str File = theme_icon I
 		double Icon = icon_size
-		if File.length > 0 {
+		if !Folder && draw_thumbnail(I, X + W / 2.0 - Icon / 2.0, Y + 14.0, Icon) {
+			// (what it looks like, drawn)
+		} else if File.length > 0 {
 			C.image_fitted X + W / 2.0 - Icon / 2.0, Y + 14.0, Icon, Icon, File
 		} else {
 			str Kind = Folder ? "folder" : listing.kind(Shown[I].Name)
@@ -2859,6 +3034,12 @@ object rider : gui.window {
 			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.image_fitted X + 4.0, At + 4.0, W - 8.0, 142.0, Path
 			At += 162.0
+		} else if !Folder && !Far && preview_thumbnail(I).length > 0 {
+			// (a PDF's first page, an office document's own picture of itself)
+			C.set_color FIELD
+			C.fill_round_rectangle X, At, W, 200.0, look.control_radius
+			C.image_fitted X + 8.0, At + 8.0, W - 16.0, 184.0, preview_thumbnail(I)
+			At += 212.0
 		} else if !Folder && !Far && playable(Name) {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 56.0, look.control_radius
@@ -3786,6 +3967,22 @@ bool is_letter const str &K {
 		return K[0] >= ' '
 	}
 	return ((int)K[0] & 0x80) != 0
+}
+
+// a folder in a network drive: its files left as icons, as each would
+// have to come over the network to make one
+bool on_a_network const str &Folder {
+	return Folder.contains("/gvfs/") || Folder.starts_with("smb:") || Folder.starts_with("sftp:")
+}
+
+// whether a list of text has this in it
+bool has_text const list str &Texts, const str &Text {
+	for T in Texts {
+		if T == Text {
+			return true
+		}
+	}
+	return false
 }
 
 bool has const list int &Hits, long At {

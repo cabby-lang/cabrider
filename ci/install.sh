@@ -1,9 +1,10 @@
 #!/bin/sh
 # What CabRider's tests need, on Arch: Cabby's build (with SDL 3 for gui),
-# Cabpatch's (wlroots), a font, and Mesa's software OpenGL.
+# Cabpatch's (wlroots), a font, Mesa's software OpenGL, and Poppler (PDF
+# thumbnails).
 set -eu
 pacman -Syu --noconfirm --needed base-devel clang llvm git libffi pkgconf sdl3 \
-	wlroots0.20 wayland wayland-protocols libxkbcommon ttf-dejavu mesa procps-ng
+	wlroots0.20 wayland wayland-protocols libxkbcommon ttf-dejavu mesa procps-ng poppler-glib
 # (network drives reached directly: Samba to share one, for the tests, and
 # libsmb2, Arch's if it has it, else built, as a phone's is)
 pacman -S --noconfirm --needed samba cmake
