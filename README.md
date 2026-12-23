@@ -138,6 +138,17 @@ add this to Cabpatch's config:
 cabpatch.rule "cabrider", "borderless"
 ```
 
+## On a phone
+
+`make apk` makes `cabrider.apk`: CabRider on Android. It needs Cabby with the shares library (Cabby #178), built for Android (Cabby's `android/README.md`).
+
+- **The phone's own files.** The first time it starts, Android asks in its settings whether CabRider may see every file. Once you say yes, it opens in the phone's storage, with its folders down the side: Download, Documents, Music, Pictures, DCIM and Movies.
+- **Network drives, built in.** A phone can't mount a drive, so CabRider reaches SMB shares (a NAS, Windows, Samba) directly. The drives card at the foot of the side connects to `smb://nas/Music`, or to `smb://nas` to show the server's shares as folders. A drive that asks for a name and password says so, and they're kept in the phone's keystore for next time. Its folders are browsed like the phone's own.
+- **Copying both ways.** Copy (or cut) on the phone and paste on a drive, or the other way round, a folder and all. The copying goes on in the background, saying how far it's got. A file on a drive opens by being copied down first. Renaming, new folders and Delete work on a drive too. A drive has no trash, so Delete there asks twice.
+- **Fingers.** A tap picks and a double tap opens. The phone's Back goes up a folder.
+
+On a computer, network drives go through GIO as before (mounted, so other programs see them too). `CABRIDER_DIRECT=1` reaches them directly instead, as a phone does.
+
 ## Still to come
 
 Renaming and new folders, dragging, thumbnails in the grid, and a waveform for sounds.

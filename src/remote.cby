@@ -1,0 +1,236 @@
+// remote.cby -- network drives reached directly (Cabby's shares library:
+// SMB, with nothing mounted), as a phone has no mounts and no GIO: their
+// addresses as CabRider shows them ("smb://nas/Music/Albums"), and the
+// copying to and from them, a piece at a time on a thread of its own so
+// the window never waits, saying how far it's got.
+
+use shares
+use files
+use directories
+use threads
+use shell
+use local listing
+
+// whether a path is on a network drive reached directly
+bool remote.is const str &Path {
+	return Path.starts_with "smb://"
+}
+
+// its server: "nas" of "smb://nas/Music/Albums"
+str remote.server const str &Path {
+	str Rest = Path[6 to]
+	long Slash = Rest.find "/"
+	return Slash < 0 ? Rest.copy : Rest[0 to Slash - 1]
+}
+
+// its share's address: "smb://nas/Music" ("smb://nas" for the server itself)
+str remote.root const str &Path {
+	str Rest = Path[6 to]
+	long Slash = Rest.find "/"
+	if Slash < 0 {
+		return Path.copy
+	}
+	str After = Rest[Slash + 1 to]
+	long Next = After.find "/"
+	if After.length == 0 {
+		return "smb://" + Rest[0 to Slash - 1]
+	}
+	return Next < 0 ? "smb://" + Rest : "smb://" + Rest[0 to Slash] + After[0 to Next - 1]
+}
+
+// the server itself, with its shares as its folders: "smb://nas"
+bool remote.is_server const str &Path {
+	return !remote.root(Path)[6 to].contains("/")
+}
+
+// where in the share: "Albums/x.flac" of "smb://nas/Music/Albums/x.flac"
+str remote.within const str &Path {
+	str Root = remote.root Path
+	if Path.length <= Root.length + 1 {
+		return ""
+	}
+	return Path[Root.length + 1 to]
+}
+
+// a drive reached directly: its share's address (or a server's, for its
+// shares), what it was connected with, and its connection
+object remote_drive {
+	str Root
+	str User
+	str Password
+	shares.share Share
+}
+
+// ---- copying, on a thread of its own
+
+// Copies (or moves) to and from network drives: each job a line, "down",
+// "up" or "across" (a share's to another's, or within one), its From and
+// To (whole paths), and "move" or "copy", tab between. It connects to each
+// drive for itself, with the names and passwords given (Roots, Users,
+// Passwords, in step). It tells the window, as it goes: "file NAME", then
+// "bytes N" (how many so far, of everything), "failed NAME: WHY", and,
+// for a file of a drive opened (Open), "opened PATH".
+object remote_copier : threads.worker {
+	list str Jobs
+	list str Roots
+	list str Users
+	list str Passwords
+	str Open           // (a file to open, copied down here first: its local path)
+	long Bytes
+	list shares.share Shares
+	list str Connected
+
+	void work {
+		list str All = Jobs.copy
+		for J in All {
+			if stopping {
+				return
+			}
+			list str Parts = J.split "\t"
+			if Parts.length < 4 {
+				continue
+			}
+			bool Move = Parts[3] == "move"
+			copy_one Parts[0], Parts[1], Parts[2], Move
+		}
+		if Open.length > 0 {
+			tell "opened " + Open
+		}
+	}
+
+	// the share a path is on, connected (-1: it couldn't be: told why)
+	int share_for const str &Path {
+		str Root = remote.root Path
+		for I in Connected.length {
+			if Connected[I] == Root {
+				return (int)I
+			}
+		}
+		str User = ""
+		str Password = ""
+		for I in Roots.length {
+			if Roots[I] == Root {
+				User = Users[I].copy
+				Password = Passwords[I].copy
+			}
+		}
+		shares.share S = shares.connect Root, User, Password
+		if !S.ok {
+			tell "failed " + listing.name_of(Path) + ": " + S.problem
+			return -1
+		}
+		Shares.add S
+		Connected.add Root
+		return (int)Connected.length - 1
+	}
+
+	void copy_one const str &Kind, const str &From, const str &To, bool Move {
+		if Kind == "down" {
+			int S = share_for From
+			if S >= 0 && copy_down(S, remote.within(From), To) && Move {
+				remove_remote S, remote.within(From)
+			}
+		} else if Kind == "up" {
+			int S = share_for To
+			if S >= 0 && copy_up(S, From, remote.within(To)) && Move {
+				remove_local From
+			}
+		} else {
+			// (a share's to a share's: down to here, and up)
+			str Here = directories.save_folder("cabrider") + "/passing"
+			if files.exists(Here) || directories.exists(Here) {
+				remove_local Here
+			}
+			int A = share_for From
+			int B = share_for To
+			if A >= 0 && B >= 0 && copy_down(A, remote.within(From), Here) && copy_up(B, Here, remote.within(To)) && Move {
+				remove_remote A, remote.within(From)
+			}
+			remove_local Here
+		}
+	}
+
+	// a share's file or folder, copied down
+	bool copy_down int S, const str &From, const str &To {
+		if Shares[S].is_folder From {
+			directories.make To
+			bool All = true
+			for E in Shares[S].entries From {
+				if !copy_down(S, From + "/" + E.Name, listing.join(To, E.Name)) {
+					All = false
+				}
+			}
+			return All
+		}
+		tell "file " + listing.name_of(From)
+		long Done = 0
+		long Got = Shares[S].download_part From, To, 0, 1048576
+		while Got > 0 {
+			if stopping {
+				return false
+			}
+			Done += Got
+			Bytes += Got
+			tell "bytes " + Bytes.text
+			Got = Shares[S].download_part From, To, Done, 1048576
+		}
+		if Got < 0 {
+			tell "failed " + listing.name_of(From) + ": " + Shares[S].problem
+			return false
+		}
+		return true
+	}
+
+	// the computer's file or folder, copied up
+	bool copy_up int S, const str &From, const str &To {
+		if directories.exists From {
+			Shares[S].make_folder To
+			bool All = true
+			directory D = directories.open From
+			for Name in D.names {
+				if !copy_up(S, listing.join(From, Name), To + "/" + Name) {
+					All = false
+				}
+			}
+			return All
+		}
+		tell "file " + listing.name_of(From)
+		long Done = 0
+		long Sent = Shares[S].upload_part From, To, 0, 1048576
+		while Sent > 0 {
+			if stopping {
+				return false
+			}
+			Done += Sent
+			Bytes += Sent
+			tell "bytes " + Bytes.text
+			Sent = Shares[S].upload_part From, To, Done, 1048576
+		}
+		if Sent < 0 {
+			tell "failed " + listing.name_of(From) + ": " + Shares[S].problem
+			return false
+		}
+		return true
+	}
+
+	// (moved: what was copied, removed where it was)
+	void remove_remote int S, const str &Path {
+		if Shares[S].is_folder Path {
+			for E in Shares[S].entries Path {
+				remove_remote S, Path + "/" + E.Name
+			}
+			Shares[S].remove_folder Path
+		} else {
+			Shares[S].remove Path
+		}
+	}
+
+	void remove_local const str &Path {
+		if directories.exists Path {
+			list str Rm = {"rm", "-rf", "--", Path.copy}
+			shell.program_status Rm
+		} else {
+			files.delete Path
+		}
+	}
+}

@@ -51,3 +51,48 @@ jobs:
         with:
           name: cabrider-shots
           path: shots
+
+  android:
+    # CabRider as an Android app (make apk), run in Android's emulator; the
+    # app is kept (cabrider-android), to put on a phone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Cabby, and its runtime for Android
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang libffi-dev pkg-config python3-pil
+          git clone --depth 1 --branch "${GITHUB_HEAD_REF:-main}" https://github.com/cabby-lang/cabby /opt/cabby ||
+            git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
+          # (a branch of the same name from before network drives could be
+          # reached directly: its main instead)
+          if ! test -f /opt/cabby/runtime/shares.c; then
+            rm -rf /opt/cabby && git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
+          fi
+          make -C /opt/cabby -j"$(nproc)" cabby
+          make -C /opt/cabby android
+          echo /opt/cabby >> "$GITHUB_PATH"
+      - name: Build the app
+        run: make apk && ls -la cabrider.apk
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run it in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ci/android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cabrider-android
+          path: |
+            cabrider.apk
+            shots/
