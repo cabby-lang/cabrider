@@ -30,7 +30,7 @@ use processes
 use time
 use dates
 use directories
-use local look
+use look
 use local listing
 use local search
 use local trash
