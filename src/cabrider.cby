@@ -50,6 +50,7 @@ const int STATUS_ROW = 20    // a line of the status card (what's selected, what
 const int MENU_ROW = 30      // a line of the right click's menu
 const int MENU_WIDTH = 300
 const int ROW = 58           // a thing found by a search: 56, and 2 between
+const double BIGGER = 1.3    // on a phone: the words and tiles, so much bigger
 const int PAD = 14           // inside the files' card
 const int WIDE_ENOUGH = 760  // narrower than this, and there's no preview
 
@@ -2257,7 +2258,7 @@ object rider : gui.window {
 	}
 
 	int row_height {
-		return searching ? ROW : tile_height + look.gap_px
+		return searching ? row_h : tile_height + look.gap_px
 	}
 
 	int rows_shown {
@@ -2338,7 +2339,7 @@ object rider : gui.window {
 		double Y0 = (double)(TOP + look.gap_px)
 		if searching {
 			X = X0 + 8.0
-			Y = Y0 + 8.0 + (double)(ROW * I)
+			Y = Y0 + 8.0 + (double)(row_h * I)
 			W = files_width - 16.0
 			H = 56.0
 			return
@@ -2645,8 +2646,9 @@ object rider : gui.window {
 		draw_arrow 46.0, "right", FORWARD, Forward.length > 0
 		// the search box: on the right, or (searching) all the room there is
 		list crumb All = crumbs
-		C.set_font "Sans 13"
-		double BoxX = W - 8.0 - 220.0
+		C.set_font sans(13)
+		// (on a phone, narrower till it's searched in: the folder's name has room)
+		double BoxX = W - 8.0 - (Phone ? 150.0 : 220.0)
 		int First = 0
 		if searching {
 			First = (int)All.length - 1
@@ -2674,8 +2676,10 @@ object rider : gui.window {
 				continue
 			}
 			bool Last = (int)i == (int)All.length - 1
-			C.set_font Last ? "Sans Bold 13" : "Sans 13"
-			double Width = C.text_width(All[i].Label) + 20.0
+			C.set_font Last ? bold(13) : sans(13)
+			// (the last, shortened if it would run under the search box)
+			str Label = Last ? look.fitted(C, All[i].Label, BoxX - 8.0 - X - 20.0) : All[i].Label.copy
+			double Width = C.text_width(Label) + 20.0
 			if Last || lit(CRUMB, (int)i) {
 				C.set_color BORDER
 				C.fill_round_rectangle X, 12.0, Width, 28.0, look.control_radius
@@ -2687,12 +2691,12 @@ object rider : gui.window {
 				C.set_line_width 1.0
 			}
 			C.set_color Last ? TEXT : SUBTEXT
-			C.write X + 10.0, 17.0, All[i].Label
+			C.write X + 10.0, 17.0, Label
 			add_zone X, 12.0, Width, 28.0, CRUMB, (int)i, ""
 			X += Width
 			if !Last {
 				C.set_color FAINT
-				C.set_font "Sans 13"
+				C.set_font sans(13)
 				C.write X + 3.0, 17.0, "›"
 				X += 14.0
 			}
@@ -2707,20 +2711,30 @@ object rider : gui.window {
 			C.round_rectangle BoxX + 0.5, 9.5, BoxW - 1.0, 33.0, look.control_radius
 		}
 		look.icon C, "search", BoxX + 12.0, 18.0, 16.0, SUBTEXT
-		C.set_font "Sans 13"
+		C.set_font sans(13)
 		if searching {
 			str Count = Finder.Going ? "Looking… " + Finder.Found.length.text + " found" : Finder.Found.length.text + " found below " + All[First].Label
-			C.set_font "Sans 12"
+			C.set_font sans(13)
+			double TypedW = C.text_width Typed
+			C.set_font sans(12)
 			double CountW = C.text_width Count
+			// (shorter, or not said, where it'd run into what's typed: a phone)
+			if BoxX + 48.0 + TypedW > BoxX + BoxW - 12.0 - CountW {
+				Count = Finder.Found.length.text + " found"
+				CountW = C.text_width Count
+			}
+			if BoxX + 48.0 + TypedW > BoxX + BoxW - 12.0 - CountW {
+				Count = ""
+			}
 			C.set_color SUBTEXT
 			C.write BoxX + BoxW - 12.0 - CountW, 18.0, Count
-			C.set_font "Sans 13"
+			C.set_font sans(13)
 			C.set_color TEXT
 			C.write BoxX + 36.0, 17.0, Typed
 			C.fill_rectangle BoxX + 37.0 + C.text_width(Typed), 16.0, 2, 20
 		} else {
 			C.set_color SUBTEXT
-			C.write BoxX + 36.0, 17.0, "Search below here"
+			C.write BoxX + 36.0, 17.0, BoxW < 200.0 ? "Search" : "Search below here"
 		}
 		add_zone BoxX, 9.0, BoxW, 34.0, SEARCH_BOX, 0, ""
 	}
@@ -2800,7 +2814,7 @@ object rider : gui.window {
 		str Edge = edge
 		look.card_edged C, X0, Y0, W, H, Edge
 		add_zone X0, Y0, W, H, FILES, 0, ""
-		C.set_font "Sans 13"
+		C.set_font sans(13)
 		if Shown.length == 0 {
 			str Words = Note.length > 0 ? Note.copy : "Nothing here"
 			if searching {
@@ -2843,23 +2857,49 @@ object rider : gui.window {
 		return Out
 	}
 
+	// (on a phone, held further away and tapped with a finger: the tiles
+	// and their names bigger, two still fitting across)
+	double tile_zoom {
+		return Phone ? Zoom * BIGGER : Zoom
+	}
+
 	double icon_size {
-		return 44.0 * Zoom
+		return 44.0 * tile_zoom
 	}
 
 	int tile_height {
-		return (int)icon_size + 44 + (int)(16.0 * Zoom)
+		return (int)icon_size + (Phone ? 52 : 44) + (int)(16.0 * tile_zoom)
 	}
 
 	// a tile's name's font: 12 at 100%, bigger and smaller with the tiles
 	str tile_font {
-		int Points = (int)(12.0 * Zoom + 0.5)
+		int Points = (int)(12.0 * tile_zoom + 0.5)
 		return "Sans " + (Points < 10 ? 10 : Points).text
 	}
 
 	int tile_width {
 		int W = (int)(140.0 * Zoom)
+		// (on a phone, at least two across at the size they began: so as
+		// wide as that allows)
+		if Phone && Zoom <= 1.01 {
+			int Half = ((int)files_width - 2 * PAD - look.gap_px) / 2
+			return Half < 120 ? 120 : Half
+		}
 		return W < 120 ? 120 : W
+	}
+
+	// a found thing's row: 56, and 2 between (on a phone, 72)
+	int row_h {
+		return Phone ? 74 : ROW
+	}
+
+	// a font, bigger on a phone: sans(13), bold(13)
+	str sans int Points {
+		return "Sans " + (Phone ? (int)((double)Points * BIGGER + 0.5) : Points).text
+	}
+
+	str bold int Points {
+		return "Sans Bold " + (Phone ? (int)((double)Points * BIGGER + 0.5) : Points).text
 	}
 
 	// a step bigger (1) or smaller (-1); 0: as they were
@@ -2949,36 +2989,39 @@ object rider : gui.window {
 				continue
 			}
 			double X = X0 + 8.0
-			double Y = Y0 + 8.0 + (double)(ROW * (I - First))
+			double Y = Y0 + 8.0 + (double)(row_h * (I - First))
 			double RowW = W - 16.0
+			double K = Phone ? 1.25 : 1.0     // (a phone's: taller, its icon bigger)
+			double Rh = (double)row_h - 2.0
 			bool On = Picked[I]
 			if On || lit(ITEM, I) {
 				C.set_color BORDER
-				C.fill_round_rectangle X, Y, RowW, 56.0, 10.0
+				C.fill_round_rectangle X, Y, RowW, Rh, 10.0
 			}
 			if On {
 				C.set_color ACCENT
 				C.set_line_width 1.0
-				C.round_rectangle X + 0.5, Y + 0.5, RowW - 1.0, 55.0, 10.0
+				C.round_rectangle X + 0.5, Y + 0.5, RowW - 1.0, Rh - 1.0, 10.0
 			}
 			bool Folder = Shown[I].Folder
-			draw_icon_of I, X + 12.0, Y + 16.0, 24.0
+			draw_icon_of I, X + 12.0, Y + 16.0 * K, 24.0 * K
+			double Tx = X + 24.0 + 24.0 * K
 			// the size, on the right
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			str Size = Folder ? "folder" : listing.size_text(Shown[I].Size)
 			double SizeW = C.text_width Size
 			C.set_color SUBTEXT
-			C.write X + RowW - 14.0 - SizeW, Y + 20.0, Size
+			C.write X + RowW - 14.0 - SizeW, Y + 20.0 * K, Size
 			// where it is
 			str Where = Shown[I].Where.length > 0 ? Shown[I].Where : "Here"
-			C.write X + 48.0, Y + 30.0, look.fitted(C, Where, RowW - 80.0 - SizeW)
+			C.write Tx, Y + 30.0 * K + (Phone ? 4.0 : 0.0), look.fitted(C, Where, RowW - 80.0 - SizeW)
 			// its name, the letters that matched lit
 			if Renaming == I {
-				draw_rename X + 44.0, Y + 4.0, RowW - 80.0 - SizeW
+				draw_rename Tx - 4.0, Y + 4.0 * K, RowW - 80.0 - SizeW
 			} else {
-				draw_lit_name X + 48.0, Y + 10.0, I, RowW - 80.0 - SizeW
+				draw_lit_name Tx, Y + 10.0 * K, I, RowW - 80.0 - SizeW
 			}
-			add_zone X, Y, RowW, 56.0, ITEM, I, ""
+			add_zone X, Y, RowW, Rh, ITEM, I, ""
 		}
 		draw_scroll_bar X0 + W - 6.0, Y0 + 8.0, files_height - 16.0
 	}
@@ -2995,7 +3038,7 @@ object rider : gui.window {
 				End++
 			}
 			str Part = Name[Start to End - 1]
-			C.set_font Hit ? "Sans Bold 13" : "Sans 13"
+			C.set_font Hit ? bold(13) : sans(13)
 			C.set_color Hit ? ACCENT : TEXT
 			C.write At, Y, Part
 			At += C.text_width Part
@@ -3048,13 +3091,13 @@ object rider : gui.window {
 			} else {
 				look.icon C, "folder", X + W / 2.0 - 24.0, Y + 24.0, 48.0, ACCENT
 			}
-			C.set_font "Sans Bold 13"
+			C.set_font bold(13)
 			C.set_color TEXT
 			list crumb All = crumbs
 			long Last = All.length - 1
 			C.write X, Y + 112.0, look.fitted(C, All[Last].Label, W)
 			if !searching {
-				C.set_font "Sans 12"
+				C.set_font sans(12)
 				C.set_color SUBTEXT
 				C.write X, Y + 134.0, counted(Folders, "folder") + ", " + counted(Files, "file")
 			}
@@ -3067,10 +3110,10 @@ object rider : gui.window {
 					Bytes += Shown[i].Size
 				}
 			}
-			C.set_font "Sans Bold 13"
+			C.set_font bold(13)
 			C.set_color TEXT
 			C.write X, Y, N.text + " selected"
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			C.set_color SUBTEXT
 			C.write X, Y + 22.0, listing.size_text(Bytes) + " in files"
 			double At = Y + 52.0
@@ -3132,10 +3175,10 @@ object rider : gui.window {
 				C.fill_path X + 13.0, At + 12.0, 16.0 / 24.0, look.icon_path("play")
 			}
 			add_zone X, At, 40.0, 40.0, PLAY, 0, ""
-			C.set_font "Sans Bold 13"
+			C.set_font bold(13)
 			C.set_color TEXT
 			C.write X + 52.0, At + 2.0, look.fitted(C, Name, W - 52.0)
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			C.set_color SUBTEXT
 			str Time = TrackPath == Path ? minutes(Track.position) + " of " + minutes(Track.seconds) : "Space plays it"
 			C.write X + 52.0, At + 22.0, Time
@@ -3162,7 +3205,7 @@ object rider : gui.window {
 			At += 108.0
 		}
 		if !(!Folder && playable(Name)) {
-			C.set_font "Sans Bold 13"
+			C.set_font bold(13)
 			C.set_color TEXT
 			C.write X, At, look.fitted(C, Name, W)
 			At += 28.0
@@ -3200,7 +3243,7 @@ object rider : gui.window {
 	}
 
 	void draw_detail double X, double Y, double W, const str &Label, const str &Value {
-		C.set_font "Sans 12"
+		C.set_font sans(12)
 		C.set_color SUBTEXT
 		C.write X, Y, Label
 		C.set_color TEXT
@@ -3315,10 +3358,10 @@ object rider : gui.window {
 		// what's picked: ✕ (none), how many, All
 		pick_button X0 + 6.0, Y0 + 6.0, 40.0, "", "none"
 		look.icon C, "close", X0 + 14.0, Y0 + 14.0, 24.0, TEXT
-		C.set_font "Sans Bold 15"
+		C.set_font bold(15)
 		C.set_color TEXT
 		C.write X0 + 54.0, Y0 + 15.0, N.text + " selected"
-		C.set_font "Sans 14"
+		C.set_font sans(14)
 		str AllWords = N == (int)Shown.length ? "None" : "All"
 		double Aw = C.text_width(AllWords) + 28.0
 		pick_button X0 + W - 6.0 - Aw, Y0 + 6.0, Aw, AllWords, N == (int)Shown.length ? "none" : "all"
@@ -3347,7 +3390,7 @@ object rider : gui.window {
 				C.set_line_width 3.0
 				C.path Ix, By + 2.0, 0.9167, "M5 12h.5M12 12h.5M19 12h.5"
 			}
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			C.set_color Ink
 			look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
 		}
@@ -3425,12 +3468,12 @@ object rider : gui.window {
 			str Edge = edge
 			look.card_edged C, X0, Y0, W, H, Edge
 		}
-		C.set_font "Sans Bold 13"
+		C.set_font bold(13)
 		C.set_color TEXT
 		C.write X0 + 12.0, Y0 + 12.0, look.fitted(C, Says, W - 24.0)
 		double At = Y0 + 12.0 + (double)STATUS_ROW
 		if More.length > 0 {
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			C.set_color SUBTEXT
 			C.write X0 + 12.0, At, look.fitted(C, More, W - 24.0)
 			At += (double)STATUS_ROW
@@ -3443,7 +3486,7 @@ object rider : gui.window {
 		double By = At + 4.0
 		for i in Words.length {
 			bool First = i == 0
-			C.set_font First ? "Sans Bold 13" : "Sans 13"
+			C.set_font First ? bold(13) : sans(13)
 			double Bw = C.text_width(Words[i]) + 24.0
 			bool Danger = Actions[i] == "for good"
 			str Fill = First ? ACCENT.copy : BORDER.copy
@@ -3497,7 +3540,7 @@ object rider : gui.window {
 		if Where.length > 0 {
 			Words = Words + (trash.holds(Where) || Where == trash.files ? " to the trash" : " to " + listing.name_of(Where))
 		}
-		C.set_font "Sans 12"
+		C.set_font sans(12)
 		double W = C.text_width(Words) + 24.0
 		double X = (double)C.mouse_x + 16.0
 		double Y = (double)C.mouse_y + 12.0
@@ -3535,7 +3578,7 @@ object rider : gui.window {
 			}
 			if MenuActions[i].length == 0 {
 				// (a heading: "Open with")
-				C.set_font "Sans Bold 11"
+				C.set_font bold(11)
 				C.set_color FAINT
 				C.write X + 14.0, Ry + 8.0, MenuWords[i].upper
 				continue
@@ -3562,15 +3605,15 @@ object rider : gui.window {
 			}
 			bool Harm = MenuActions[i] == "trash" || MenuActions[i] == "for good"
 			str Ink = MenuCan[i] ? (Harm ? DANGER.copy : TEXT.copy) : FAINT.copy
-			C.set_font "Sans 13"
+			C.set_font sans(13)
 			C.set_color Ink
 			double KeyW = 0.0
 			if MenuKeys[i].length > 0 {
-				C.set_font "Sans 11"
+				C.set_font sans(11)
 				KeyW = C.text_width(MenuKeys[i]) + 12.0
 				C.set_color FAINT
 				C.write X + (double)MENU_WIDTH - 14.0 - KeyW + 12.0, Ry + 8.0, MenuKeys[i]
-				C.set_font "Sans 13"
+				C.set_font sans(13)
 				C.set_color Ink
 			}
 			C.write Tx, Ry + 6.0, look.fitted(C, MenuWords[i], X + (double)MENU_WIDTH - 14.0 - KeyW - Tx - 20.0)
@@ -3611,12 +3654,12 @@ object rider : gui.window {
 		add_zone X0, Y0, W, H, POPUP, 0, ""
 		double X = X0 + 12.0
 		double Y = Y0 + 12.0
-		C.set_font "Sans Bold 11"
+		C.set_font bold(11)
 		C.set_color SUBTEXT
 		C.write X + 6.0, Y + 6.0, "NETWORK DRIVES"
 		Y += 30.0
 		if Drives.length == 0 {
-			C.set_font "Sans 13"
+			C.set_font sans(13)
 			C.set_color SUBTEXT
 			C.write X + 10.0, Y + 17.0, "None yet: add one below"
 			Y += 52.0
@@ -3629,11 +3672,11 @@ object rider : gui.window {
 			}
 			look.icon C, "network", X + 10.0, Y + 16.0, 20.0, On ? GOOD : TEXT
 			str State = On ? "Connected" : "Connect"
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			double StateW = C.text_width State
 			C.set_color On ? GOOD : TEXT
 			C.write X + W - 24.0 - 10.0 - StateW, Y + 18.0, State
-			C.set_font "Sans 13"
+			C.set_font sans(13)
 			C.set_color TEXT
 			C.write X + 42.0, Y + 8.0, look.fitted(C, Drives[i].Name, W - 100.0 - StateW)
 			C.set_font "Mono 11"
@@ -3644,7 +3687,7 @@ object rider : gui.window {
 		}
 		// one to add: its address, and the name and password it may ask
 		Y += 8.0
-		C.set_font "Sans Bold 11"
+		C.set_font bold(11)
 		C.set_color SUBTEXT
 		C.write X + 6.0, Y + 4.0, AskLogin ? "IT ASKS FOR A NAME AND PASSWORD" : "ADD A DRIVE"
 		Y += 22.0
@@ -3659,7 +3702,7 @@ object rider : gui.window {
 				C.round_rectangle X + 0.75, Y + 0.75, W - 25.5, 38.5, look.control_radius
 			}
 			str Value = Which == 0 ? Address.copy : (Which == 1 ? LoginUser.copy : "•".repeat(LoginPassword.length))
-			C.set_font "Sans 13"
+			C.set_font sans(13)
 			str Shown = ""
 			if Value.length > 0 {
 				C.set_color TEXT
@@ -3685,12 +3728,12 @@ object rider : gui.window {
 		// what it said (connecting, or why not), and Connect
 		Y += 2.0
 		if DriveNote.length > 0 {
-			C.set_font "Sans 12"
+			C.set_font sans(12)
 			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
 			C.write X + 6.0, Y + 11.0, look.fitted(C, DriveNote, W - 150.0)
 		}
 		bool Can = Address.length > 0 || (AskLogin && LoginFor.length > 0)
-		C.set_font "Sans Bold 13"
+		C.set_font bold(13)
 		double Bw = C.text_width("Connect") + 36.0
 		double Bx = X0 + W - 12.0 - Bw
 		C.set_color Can ? ACCENT : FIELD

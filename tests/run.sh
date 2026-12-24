@@ -233,7 +233,7 @@ mkdir -p "$PH/Music" "$PH/Pictures"
 printf 'Scales\n' >"$PH/Music/scales.txt"
 printf 'Notes\n' >"$PH/notes.txt"
 CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH CABRIDER_TELL=1 \
-	CABBY_GUI_SCRIPT="wait 100; hold 1 150 110; wait 50; press 1 150 220; wait 50; $(shot phone-picked) press 1 110 810; wait 50; press 1 310 110; wait 50; $(shot phone-copying) press 1 128 788; pause 500; wait 100; $(shot phone-copied) close" \
+	CABBY_GUI_SCRIPT="wait 100; hold 1 150 110; wait 50; press 1 150 270; wait 50; $(shot phone-picked) press 1 110 810; wait 50; press 1 310 110; wait 50; $(shot phone-copying) press 1 140 800; pause 500; wait 100; $(shot phone-copied) close" \
 	"$RIDER" >"$WORK/log" 2>&1 || fail "the window, on a phone"
 grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: a folder tapped, opened: $(cat "$WORK/log")"
 [ -f "$PH/Pictures/notes.txt" ] && [ -f "$PH/Pictures/Music/scales.txt" ] || fail "on a phone: Music and notes.txt picked (a long press, a tap), copied into Pictures: $(ls -R "$PH")"
