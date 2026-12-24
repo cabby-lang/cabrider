@@ -60,8 +60,10 @@ ok "a file picked, and Delete: to the trash"
 # nothing chosen (and it says so)
 Chosen=$(CABBY_GUI_SCRIPT="wait 100; $(shot choose) double 1 155 238; wait 50; close" "$RIDER" --choose --in "$L" 2>"$WORK/log") || fail "choosing a file: $Chosen"
 echo "$Chosen" | grep -q "^$L/" || fail "choosing a file: its path: $Chosen"
-Chosen=$(CABBY_GUI_SCRIPT="wait 100; key s; wait 50; $(shot choose-save) key enter; wait 50; close" "$RIDER" --choose --save --name "notes.tx" --in "$L" 2>"$WORK/log") || fail "choosing where to save: $Chosen"
-echo "$Chosen" | grep -qx "$L/notes.txs" || fail "choosing where to save: here, with the name typed: $Chosen"
+# (the name suggested: what's typed first takes the place of all but its
+# extension; End, and what's typed then goes at the end)
+Chosen=$(CABBY_GUI_SCRIPT="wait 100; key p; key l; key a; key n; key end; key t; wait 50; $(shot choose-save) key enter; wait 50; close" "$RIDER" --choose --save --name "notes.tx" --in "$L" 2>"$WORK/log") || fail "choosing where to save: $Chosen"
+echo "$Chosen" | grep -qx "$L/plan.txt" || fail "choosing where to save: here, with the name typed: $Chosen"
 if CABBY_GUI_SCRIPT="wait 100; key escape; wait 50; close" "$RIDER" --choose --in "$L" >"$WORK/log" 2>&1; then
 	fail "choosing, and Escape: it said a file was chosen"
 fi

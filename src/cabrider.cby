@@ -274,6 +274,8 @@ object rider : gui.window {
 	bool ChooseFolder      // --folder: a folder, not a file
 	bool Saving            // --save: where to save, and its name
 	str SaveName           // --name: the name to save as, typed over
+	bool NameFresh         // (saving) the name as it was suggested: what's typed first takes the place of all before its extension
+	long NameAt = -1       // (saving) where in the name what's typed goes (-1: its end)
 	str ChooseTitle        // --title: what the program asked
 	bool Chose             // chosen (else, closed: cancelled)
 	list str Back
@@ -677,6 +679,8 @@ object rider : gui.window {
 		if Choosing {
 			if Saving && Paths.length == 1 && files.exists(Paths[0]) {
 				SaveName = listing.name_of Paths[0]
+				NameFresh = false
+				NameAt = -1
 				choose_now
 			} else if !Saving && !ChooseFolder {
 				choose_now
@@ -3211,6 +3215,11 @@ object rider : gui.window {
 	// went wrong; at the foot of the preview card (floating at the foot of
 	// the files, with no preview). What it says, and its buttons:
 
+	// (choosing where to save: the name's typed in a box on the card)
+	bool saving_name const {
+		return Choosing && Saving && Held.length == 0
+	}
+
 	// its words: the first line (bold), the second, and the buttons
 	void status_words str &Says, str &More, list str &Words, list str &Actions {
 		int N = picked_count
@@ -3287,6 +3296,9 @@ object rider : gui.window {
 			return 0.0
 		}
 		double H = 16.0 + (double)STATUS_ROW
+		if saving_name {
+			H += 26.0   // (the name's box, taller than a line)
+		}
 		if More.length > 0 {
 			H += (double)STATUS_ROW
 		}
@@ -3425,10 +3437,49 @@ object rider : gui.window {
 			str Edge = edge
 			look.card_edged C, X0, Y0, W, H, Edge
 		}
-		C.set_font "Sans Bold 13"
-		C.set_color TEXT
-		C.write X0 + 12.0, Y0 + 12.0, look.fitted(C, Says, W - 24.0)
 		double At = Y0 + 12.0 + (double)STATUS_ROW
+		if saving_name {
+			// (saving: "Save as", then the name in a box to type in)
+			C.set_font "Sans 12"
+			C.set_color SUBTEXT
+			C.write X0 + 12.0, Y0 + 10.0, "Save as"
+			double Fy = Y0 + 28.0
+			double Fw = W - 24.0
+			C.set_color CARD
+			C.fill_round_rectangle X0 + 12.0, Fy, Fw, 32.0, look.control_radius
+			C.set_color ACCENT
+			C.set_line_width 1.5
+			C.round_rectangle X0 + 12.0, Fy, Fw, 32.0, look.control_radius
+			C.set_font "Sans 13"
+			str Shown = look.fitted(C, SaveName, Fw - 20.0)
+			double Tx = X0 + 22.0
+			if NameFresh {
+				// (what typing takes the place of, picked: all before the extension)
+				str Stem = name_stem SaveName
+				double Sw = C.text_width(look.fitted(C, Stem, Fw - 20.0))
+				C.set_color ACCENT
+				C.fill_round_rectangle Tx - 2.0, Fy + 7.0, Sw + 4.0, 18.0, 3.0
+				C.set_color ON_ACCENT
+				C.write Tx, Fy + 8.0, look.fitted(C, Stem, Fw - 20.0)
+				C.set_color TEXT
+				str After = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
+				C.write Tx + Sw, Fy + 8.0, After
+			} else {
+				C.set_color TEXT
+				C.write Tx, Fy + 8.0, Shown
+				long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
+				str Before = At > 0 ? SaveName[0 to At - 1] : ""
+				double Cx = Tx + C.text_width(Before) + 1.0
+				if Cx < X0 + 12.0 + Fw - 6.0 {
+					C.fill_rectangle Cx, Fy + 7.0, 1.5, 18.0
+				}
+			}
+			At = Fy + 32.0 + 8.0
+		} else {
+			C.set_font "Sans Bold 13"
+			C.set_color TEXT
+			C.write X0 + 12.0, Y0 + 12.0, look.fitted(C, Says, W - 24.0)
+		}
 		if More.length > 0 {
 			C.set_font "Sans 12"
 			C.set_color SUBTEXT
@@ -4021,8 +4072,26 @@ object rider : gui.window {
 			return
 		}
 		if Choosing && Saving && !DrivesOpen && (is_letter(K) || K == " " || K == "backspace") {
-			// (saving: what's typed is its name, not a search)
-			SaveName = K == "backspace" ? without_last(SaveName) : SaveName + K
+			// (saving: what's typed is its name, not a search; the first
+			// takes the place of the suggested name, all but its extension)
+			if NameFresh {
+				NameFresh = false
+				str Stem = name_stem SaveName
+				str Rest = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
+				SaveName = K == "backspace" ? Rest : K + Rest
+				NameAt = K == "backspace" ? 0 : K.length
+			} else {
+				long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
+				str Before = At > 0 ? SaveName[0 to At - 1] : ""
+				str After = At < SaveName.length ? SaveName[At to SaveName.length - 1] : ""
+				if K == "backspace" {
+					Before = without_last Before
+				} else {
+					Before += K
+				}
+				SaveName = Before + After
+				NameAt = Before.length
+			}
 			Sure = false
 			Note = ""
 			C.redraw
@@ -4030,6 +4099,31 @@ object rider : gui.window {
 		}
 		if Choosing && K == "escape" && !searching && Held.length == 0 && picked_count == 0 && !DrivesOpen {
 			close
+			return
+		}
+		if Choosing && Saving && !DrivesOpen && (K == "left" || K == "right" || K == "home" || K == "end") && picked_count == 0 {
+			// (the name's caret moved, a letter at a time)
+			long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
+			if NameFresh {
+				At = K == "home" || K == "left" ? 0 : (K == "right" ? name_stem(SaveName).length : SaveName.length)
+				NameFresh = false
+			} else if K == "home" {
+				At = 0
+			} else if K == "end" {
+				At = SaveName.length
+			} else if K == "left" && At > 0 {
+				At--
+				while At > 0 && look.inside_a_letter(SaveName, At) {
+					At--
+				}
+			} else if K == "right" && At < SaveName.length {
+				At++
+				while At < SaveName.length && look.inside_a_letter(SaveName, At) {
+					At++
+				}
+			}
+			NameAt = At
+			C.redraw
 			return
 		}
 		if Choosing && Saving && K == "enter" && picked_count == 0 {
@@ -4186,6 +4280,21 @@ object rider : gui.window {
 
 // whether a key is a letter to type (one character, of any language), not
 // a key with a name
+// a file's name before its extension: "untitled" of "untitled.txt" (all of
+// one with none, or a hidden one's: ".bashrc")
+str name_stem const str &Name {
+	long Dot = -1
+	for I in Name.length {
+		if Name[I to I] == "." && I > 0 {
+			Dot = I
+		}
+	}
+	if Dot <= 0 {
+		return Name.copy
+	}
+	return Name[0 to Dot - 1]
+}
+
 bool is_letter const str &K {
 	if K.length == 0 {
 		return false
@@ -4245,6 +4354,7 @@ int main int Argc, str Argv[] {
 		} else if A == "--name" && HasNext {
 			I++
 			R.SaveName = Argv[I].copy
+			R.NameFresh = true
 		} else if A == "--title" && HasNext {
 			I++
 			R.ChooseTitle = Argv[I].copy
