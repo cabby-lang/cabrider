@@ -306,6 +306,8 @@ object rider : gui.window {
 	int LoginField           // what's typed into: 0 the address, 1 the name, 2 the password (-1: none yet)
 	bool SearchTapped        // a phone's search box tapped: its keyboard up
 	bool KeysUp              // the phone's keyboard asked for (set_typing)
+	str TypingInto           // which box it's typing into, and how often the program changed its text (fresh_typing)
+	int Rewritten
 	int Came = -1            // a phone's: the folder just come up out of, lit softly (not picked)
 	str LoginUser
 	str LoginPassword        // (sent only to gio's input, as it asks; never kept or logged)
@@ -1637,6 +1639,7 @@ object rider : gui.window {
 	void open_drives {
 		DrivesOpen = true
 		Address = ""
+		Rewritten++
 		DriveNote = ""
 		AskLogin = false
 		LoginField = Phone ? -1 : 0
@@ -1776,6 +1779,7 @@ object rider : gui.window {
 		if !To.contains("://") {
 			To = (To.starts_with("//") ? "smb:" : "smb://") + To
 			Address = To.copy
+			Rewritten++
 		}
 		if !drives.is_address(To) && !To.starts_with("smb://") {
 			DriveNote = "That isn't an address CabRider can reach"
@@ -2185,6 +2189,13 @@ object rider : gui.window {
 				KeysUp = Want
 				C.set_typing Want
 			}
+			// (another box, or its text changed here: the keyboard starts
+			// again, or its suggestions bring back what was typed before)
+			str Into = LoginField.text + " " + Renaming.text + " " + (SearchTapped ? "s" : "") + " " + Rewritten.text
+			if Want && Into != TypingInto {
+				C.fresh_typing
+			}
+			TypingInto = Into.copy
 		}
 		thumbnails_tick
 		if Finder.Going {
