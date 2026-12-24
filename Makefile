@@ -50,11 +50,12 @@ install: cabrider
 	install -m644 data/cabrider.settings $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
 ifeq ($(shell uname -s),Darwin)
 	@# (on a Mac: CabRider.app in Applications, opened from Launchpad and the Dock)
-	$(MAKE) CabRider.app
-	mkdir -p $(DESTDIR)$(APPLICATIONS)
-	rm -rf $(DESTDIR)$(APPLICATIONS)/CabRider.app
-	cp -R CabRider.app $(DESTDIR)$(APPLICATIONS)/CabRider.app
-	@echo "CabRider is in $(APPLICATIONS): open it from Launchpad or Spotlight (and keep it in the Dock)"
+	@# (with a Cabby that has cabby-mac-app, 1.114 or newer: else said, and left)
+	@if command -v $(CABBY_MAC_APP) > /dev/null 2>&1; then \
+		$(MAKE) CabRider.app && mkdir -p $(DESTDIR)$(APPLICATIONS) && rm -rf $(DESTDIR)$(APPLICATIONS)/CabRider.app && \
+		cp -R CabRider.app $(DESTDIR)$(APPLICATIONS)/CabRider.app && \
+		echo "CabRider is in $(APPLICATIONS): open it from Launchpad or Spotlight (and keep it in the Dock)"; \
+	else echo "No CabRider.app: this Cabby hasn't cabby-mac-app (it's in 1.114 and newer)"; fi
 endif
 
 uninstall:
