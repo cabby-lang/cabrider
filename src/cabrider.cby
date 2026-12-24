@@ -3451,12 +3451,12 @@ object rider : gui.window {
 			C.set_line_width 1.5
 			C.round_rectangle X0 + 12.0, Fy, Fw, 32.0, look.control_radius
 			C.set_font "Sans 13"
-			str Shown = look.fitted(C, SaveName, Fw - 20.0)
+			str Shown = look.fitted C, SaveName, Fw - 20.0
 			double Tx = X0 + 22.0
 			if NameFresh {
 				// (what typing takes the place of, picked: all before the extension)
 				str Stem = name_stem SaveName
-				double Sw = C.text_width(look.fitted(C, Stem, Fw - 20.0))
+				double Sw = C.text_width look.fitted(C, Stem, Fw - 20.0)
 				C.set_color ACCENT
 				C.fill_round_rectangle Tx - 2.0, Fy + 7.0, Sw + 4.0, 18.0, 3.0
 				C.set_color ON_ACCENT
