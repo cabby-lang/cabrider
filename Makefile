@@ -36,8 +36,10 @@ test: cabrider
 # Spotlight), made by Cabby's cabby-mac-app; make install on a Mac puts it
 # in /Applications (APPLICATIONS=~/Applications: your own alone)
 APPLICATIONS ?= /Applications
+# (beside the cabby it's built with, if that's Cabby's own folder; else installed)
+CABBY_MAC_APP ?= $(if $(wildcard $(dir $(CABBY))tools/cabby-mac-app),$(dir $(CABBY))tools/cabby-mac-app,cabby-mac-app)
 CabRider.app: cabrider data/cabrider.svg
-	cabby-mac-app CabRider ./cabrider data/cabrider.svg --files "To open and save your files there."
+	$(CABBY_MAC_APP) CabRider ./cabrider data/cabrider.svg --files "To open and save your files there."
 
 install: cabrider
 	mkdir -p $(dir $(DESTDIR)$(PREFIX)/bin/cabrider)
