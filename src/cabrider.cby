@@ -285,7 +285,7 @@ object rider : gui.window {
 	list bool Picked
 	int Cursor               // the one the keys move
 	int Anchor               // where a Shift-click's run starts
-	int Scroll               // rows scrolled down
+	double Scroll            // how far the files are scrolled down, in points
 	double Zoom              // the tiles' size: 1.0 as they are, 0.75 to 2.5 (kept: "zoom 125")
 	bool Hidden              // names starting "." shown
 	long Seen                // when Here last changed, as last read
@@ -452,7 +452,7 @@ object rider : gui.window {
 		forget_thumbnails
 		Typed = ""
 		Finder.begin "", ""
-		Scroll = 0
+		Scroll = 0.0
 		Sure = false
 		DrivesOpen = false
 		load
@@ -592,7 +592,7 @@ object rider : gui.window {
 			return
 		}
 		Finder.begin Here, Typed
-		Scroll = 0
+		Scroll = 0.0
 		Sure = false
 		if searching {
 			Shown.clear
@@ -2314,28 +2314,76 @@ object rider : gui.window {
 		return ((int)Shown.length + columns - 1) / columns
 	}
 
-	// scrolled so the cursor shows
-	void show_cursor {
-		int Row = Cursor / columns
-		if Row < Scroll {
-			Scroll = Row
-		} else if Row >= Scroll + rows_shown {
-			Scroll = Row - rows_shown + 1
+	// how tall all the files are, top to foot, as if nothing were scrolled
+	double files_tall {
+		if searching {
+			return 16.0 + (double)(rows * row_h)
 		}
+		return 2.0 * (double)PAD + (double)(rows * row_height - look.gap_px)
 	}
 
-	void scroll_by int N {
-		Scroll += N
-		int Most = rows - rows_shown
+	// the furthest they scroll: the last ones at the card's foot
+	double scroll_most {
+		double Most = files_tall - files_height
+		return Most > 0.0 ? Most : 0.0
+	}
+
+	// scrolled so the cursor's tile shows, whole
+	void show_cursor {
+		if Cursor < 0 || Cursor >= (int)Shown.length {
+			return
+		}
+		double X = 0.0
+		double Y = 0.0
+		double W = 0.0
+		double H = 0.0
+		place_of Cursor, X, Y, W, H
+		double Top = Y - (double)(TOP + look.gap_px) - (searching ? 8.0 : (double)PAD)
+		double Foot = Top + H + (searching ? 16.0 : 2.0 * (double)PAD)
+		if Top < Scroll {
+			Scroll = Top
+		} else if Foot > Scroll + files_height {
+			Scroll = Foot - files_height
+		}
+		keep_scrolled_in
+	}
+
+	// scrolled by a number of points (down: more than 0), so the exact
+	// place under a finger or the pointer stays under it
+	void scroll_by double Points {
+		Scroll += Points
+		keep_scrolled_in
+	}
+
+	// (no further than there's files to show: after the window's resized,
+	// zoomed, or files gone)
+	void keep_scrolled_in {
+		double Most = scroll_most
 		if Scroll > Most {
 			Scroll = Most
 		}
-		if Scroll < 0 {
-			Scroll = 0
+		if Scroll < 0.0 {
+			Scroll = 0.0
 		}
 	}
 
+	// zones made while drawing the files: only their part inside the
+	// files' card (a tile half scrolled out of it isn't pressed over the
+	// path bar)
+	bool ZoneClipped
+	double ClipTop
+	double ClipFoot
+
 	void add_zone double X, double Y, double Width, double Height, int Kind, int Index, const str &Action {
+		if ZoneClipped {
+			double T = Y > ClipTop ? Y : ClipTop
+			double F = Y + Height < ClipFoot ? Y + Height : ClipFoot
+			if F <= T {
+				return
+			}
+			Y = T
+			Height = F - T
+		}
 		Zones.add zone{.X = X, .Y = Y, .Width = Width, .Height = Height, .Kind = Kind, .Index = Index, .Action = Action.copy}
 	}
 
@@ -2373,7 +2421,7 @@ object rider : gui.window {
 
 	// how far down the files are scrolled, in pixels
 	double scrolled_by {
-		return (double)(Scroll * row_height)
+		return Scroll
 	}
 
 	// where a thing's tile (or a search's row) is, counted as if nothing
@@ -2402,9 +2450,9 @@ object rider : gui.window {
 		double Top = (double)(TOP + look.gap_px)
 		double Foot = (double)C.height
 		if My > Foot - 24.0 {
-			scroll_by 1
+			scroll_by (double)row_height / 4.0
 		} else if My < Top + 24.0 {
-			scroll_by -1
+			scroll_by -(double)row_height / 4.0
 		}
 		BoxToX = Mx
 		BoxToY = My + scrolled_by
@@ -2868,25 +2916,32 @@ object rider : gui.window {
 			look.write_centered C, X0 + W / 2.0, Y0 + H / 2.0 - 8.0, Words
 			return
 		}
+		keep_scrolled_in
+		// (the tiles scrolled by the point: those partly in, cut at the
+		// card's top and foot, and pressed only there)
+		C.clip X0, Y0, W, H
+		ZoneClipped = true
+		ClipTop = Y0
+		ClipFoot = Y0 + H
 		if searching {
 			draw_found X0, Y0, W
-			return
-		}
-		int Cols = columns
-		double TileW = (W - 2.0 * (double)PAD - (double)(look.gap_px * (Cols - 1))) / (double)Cols
-		int First = Scroll * Cols
-		int Last = First + rows_shown * Cols
-		for i in Shown.length {
-			int I = (int)i
-			if I < First || I >= Last {
-				continue
+		} else {
+			for i in Shown.length {
+				int I = (int)i
+				double X = 0.0
+				double Y = 0.0
+				double TileW = 0.0
+				double TileH = 0.0
+				place_of I, X, Y, TileW, TileH
+				Y -= Scroll
+				if Y + TileH < Y0 || Y > Y0 + H {
+					continue
+				}
+				draw_tile I, X, Y, TileW
 			}
-			int Col = (I - First) % Cols
-			int Row = (I - First) / Cols
-			double X = X0 + (double)PAD + (TileW + (double)look.gap_px) * (double)Col
-			double Y = Y0 + (double)PAD + (double)((tile_height + look.gap_px) * Row)
-			draw_tile I, X, Y, TileW
 		}
+		ZoneClipped = false
+		C.unclip
 		draw_scroll_bar X0 + W - 6.0, Y0 + (double)PAD, H - 2.0 * (double)PAD
 	}
 
@@ -2961,7 +3016,7 @@ object rider : gui.window {
 			return
 		}
 		Zoom = Z[At]
-		Scroll = 0
+		Scroll = 0.0
 		keep_setting "zoom", ((int)(Zoom * 100.0 + 0.5)).text
 		C.redraw
 	}
@@ -3025,15 +3080,14 @@ object rider : gui.window {
 
 	// what a search found: a row each, its matched letters lit
 	void draw_found double X0, double Y0, double W {
-		int First = Scroll
-		int Last = First + rows_shown
+		double H = files_height
 		for i in Shown.length {
 			int I = (int)i
-			if I < First || I >= Last {
+			double X = X0 + 8.0
+			double Y = Y0 + 8.0 + (double)(row_h * I) - Scroll
+			if Y + (double)row_h < Y0 || Y > Y0 + H {
 				continue
 			}
-			double X = X0 + 8.0
-			double Y = Y0 + 8.0 + (double)(row_h * (I - First))
 			double RowW = W - 16.0
 			double K = Phone ? 1.25 : 1.0     // (a phone's: taller, its icon bigger)
 			double Rh = (double)row_h - 2.0
@@ -3091,13 +3145,15 @@ object rider : gui.window {
 	}
 
 	void draw_scroll_bar double X, double Y, double H {
-		int All = rows
-		int Seen = rows_shown
-		if All <= Seen {
+		double All = files_tall
+		double Seen = files_height
+		double Most = scroll_most
+		if Most <= 0.0 {
 			return
 		}
-		double Thumb = H * (double)Seen / (double)All
-		double Top = Y + (H - Thumb) * (double)Scroll / (double)(All - Seen)
+		double Thumb = H * Seen / All
+		Thumb = Thumb < 24.0 ? 24.0 : Thumb
+		double Top = Y + (H - Thumb) * Scroll / Most
 		C.set_color TRACK
 		C.fill_round_rectangle X - 2.0, Top, 3.0, Thumb, 1.5
 	}
@@ -3972,27 +4028,16 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
-		if Steps > 0.0 {
-			scroll_by -1
-		} else if Steps < 0.0 {
-			scroll_by 1
-		}
+		// (a wheel's click: 60 points; a touchpad's slide, as far as it
+		// went)
+		scroll_by -Steps * 60.0
 		C.redraw
 	}
 
-	double PanLeft    // (a finger's pan not yet a whole row)
-
+	// a finger drawn up or down: the files go with it, point for point, so
+	// what was under it stays under it
 	void panned {
-		PanLeft -= C.pan_dy
-		double Row = (double)row_height
-		while PanLeft >= Row {
-			scroll_by 1
-			PanLeft -= Row
-		}
-		while PanLeft <= -Row {
-			scroll_by -1
-			PanLeft += Row
-		}
+		scroll_by -C.pan_dy
 		C.redraw
 	}
 
