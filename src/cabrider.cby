@@ -1726,7 +1726,8 @@ object rider : gui.window {
 			if Status == 127 {
 				DriveNote = "gio isn't installed (gvfs)"
 			} else if asks_login GioSaid {
-				DriveNote = AskLogin ? "That name or password didn't work" : "It asks for a name and password"
+				// (a name given, and refused: said so, not that one's wanted)
+				DriveNote = AskLogin || LoginUser.length > 0 ? "That name or password didn't work: type the password again" : "It asks for a name and password"
 				AskLogin = true
 				LoginFor = A.copy
 				LoginField = LoginUser.length == 0 ? 1 : 2
@@ -1977,7 +1978,8 @@ object rider : gui.window {
 			bool Refused = Why.contains("logon_failure") || Why.contains("wrong_password") || Why.contains("access_denied") || Why.contains("name or password")
 			bool Unnamed = User.length == 0 && (Why.contains("closed connection") || Why.contains("session setup") || Why.contains("authenti"))
 			if Refused || Unnamed {
-				DriveNote = AskLogin ? "That name or password didn't work" : "It asks for a name and password"
+				// (a name given, and refused: said so, not that one's wanted)
+				DriveNote = AskLogin || User.length > 0 ? "That name or password didn't work: type the password again" : "It asks for a name and password"
 				AskLogin = true
 				LoginFor = Address.copy
 				LoginField = LoginUser.length == 0 ? 1 : 2
@@ -2208,6 +2210,17 @@ object rider : gui.window {
 			}
 			// (another box, or its text changed here: the keyboard starts
 			// again, or its suggestions bring back what was typed before)
+			// (and the keyboard for the box: an address's, the name's plain,
+			// the password's with no capitals or suggestions)
+			str Kind = "text"
+			if DrivesOpen && LoginField <= 0 {
+				Kind = "url"
+			} else if DrivesOpen && LoginField == 1 {
+				Kind = "plain"
+			} else if DrivesOpen && LoginField == 2 {
+				Kind = "password"
+			}
+			C.set_input Kind
 			str Into = LoginField.text + " " + Renaming.text + " " + (SearchTapped ? "s" : "") + " " + Rewritten.text
 			if Want && Into != TypingInto {
 				C.fresh_typing
