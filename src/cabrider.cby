@@ -1919,7 +1919,18 @@ object rider : gui.window {
 		if At >= 0 {
 			Host = Host[At + 1 to]
 		}
-		if shares.address(Host).length == 0 {
+		long Colon = Host.find ":"
+		if Colon > 0 {
+			Host = Host[0 to Colon - 1]
+		}
+		// (an address typed: found or not, what the connection said is why)
+		bool Numbers = Host.length > 0
+		for Ch in Host {
+			if !(Ch >= '0' && Ch <= '9' || Ch == '.') {
+				Numbers = false
+			}
+		}
+		if !Numbers && shares.address(Host).length == 0 {
 			DriveNote = "Couldn't find " + Host + " on this network: try its address (smb://192.168.1.20/...)"
 		}
 	}
@@ -1959,8 +1970,13 @@ object rider : gui.window {
 		}
 		LoginPassword = ""
 		if !add_remote(Root, User, Password) {
+			// (a name and password wanted: the ones given didn't work, or none
+			// were and the server wouldn't let it in without; not a share's
+			// name that's wrong, or a server that isn't there)
 			str Why = DriveNote.lower
-			if Why.contains("logon") || Why.contains("access") || Why.contains("denied") || Why.contains("password") || Why.contains("authenti") || Why.contains("status_") {
+			bool Refused = Why.contains("logon_failure") || Why.contains("wrong_password") || Why.contains("access_denied") || Why.contains("name or password")
+			bool Unnamed = User.length == 0 && (Why.contains("closed connection") || Why.contains("session setup") || Why.contains("authenti"))
+			if Refused || Unnamed {
 				DriveNote = AskLogin ? "That name or password didn't work" : "It asks for a name and password"
 				AskLogin = true
 				LoginFor = Address.copy
@@ -3701,6 +3717,16 @@ object rider : gui.window {
 		double Wide = (double)C.width - (double)(SIDE + look.gap_px + 4) - 8.0
 		double W = Wide < 380.0 ? Wide : 380.0
 		double H = 12.0 + 30.0 + 52.0 * (double)(Drives.length > 0 ? Drives.length : 1) + 30.0 + 46.0 * 3.0 + 48.0 + 12.0
+		// (why a drive didn't connect, all of it, in lines under Connect: on
+		// a phone, cut short beside it, it couldn't be read)
+		C.set_font sans(12)
+		bool Waiting = DriveNote == "Connecting…"
+		list str Why
+		if !Waiting && DriveNote.length > 0 {
+			str Note = DriveNote.copy
+			Why = wrapped Note, W - 36.0
+		}
+		H += (double)Why.length * 20.0 + (Why.length > 0 ? 4.0 : 0.0)
 		double X0 = (double)(SIDE + look.gap_px + 4)
 		double Y0 = (double)C.height - 8.0 - H
 		// (on a phone, typed into: at the top, above its keyboard)
@@ -3789,10 +3815,10 @@ object rider : gui.window {
 		}
 		// what it said (connecting, or why not), and Connect
 		Y += 2.0
-		if DriveNote.length > 0 {
+		if Waiting {
 			C.set_font sans(12)
-			C.set_color DriveNote == "Connecting…" ? SUBTEXT : DANGER
-			C.write X + 6.0, Y + 11.0, look.fitted(C, DriveNote, W - 150.0)
+			C.set_color SUBTEXT
+			C.write X + 6.0, Y + 11.0, DriveNote
 		}
 		bool Can = Address.length > 0 || (AskLogin && LoginFor.length > 0)
 		C.set_font bold(13)
@@ -3804,6 +3830,46 @@ object rider : gui.window {
 		C.write Bx + 18.0, Y + 9.0, "Connect"
 		add_zone Bx, Y, Bw, 36.0, CONNECT, 0, ""
 		C.part "button", "Connect", Bx, Y, Bw, 36.0
+		Y += 44.0
+		C.set_font sans(12)
+		C.set_color DANGER
+		for Line in Why {
+			C.write X + 6.0, Y, Line
+			Y += 20.0
+		}
+	}
+
+	// a text in lines no wider than Width, in the font set (broken between
+	// words; a word longer than a line, at its "/" and ":" too)
+	list str wrapped const str &Text, double Width {
+		list str Lines
+		str Line
+		for Word in Text.split " " {
+			str Try = Line.length == 0 ? Word.copy : Line + " " + Word
+			if C.text_width(Try) <= Width || Line.length == 0 && C.text_width(Word) <= Width {
+				Line = Try.copy
+				continue
+			}
+			if Line.length > 0 {
+				Lines.add Line.copy
+			}
+			Line = Word.copy
+			// (a word too long for a line: cut where it fits)
+			while C.text_width(Line) > Width && Line.length > 1 {
+				long Cut = Line.length - 1
+				str Part = Line[0 to Cut - 1]
+				while Cut > 1 && C.text_width(Part) > Width {
+					Cut--
+					Part = Line[0 to Cut - 1]
+				}
+				Lines.add Line[0 to Cut - 1]
+				Line = Line[Cut to]
+			}
+		}
+		if Line.length > 0 {
+			Lines.add Line.copy
+		}
+		return Lines
 	}
 
 	// ---- the mouse
