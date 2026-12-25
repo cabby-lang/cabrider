@@ -32,15 +32,38 @@ check:
 test: cabrider
 	tests/run.sh ./cabrider
 
+# CabRider as a Mac app (CabRider.app: its icon in Launchpad, the Dock and
+# Spotlight), made by Cabby's cabby-mac-app; make install on a Mac puts it
+# in /Applications (APPLICATIONS=~/Applications: your own alone)
+APPLICATIONS ?= /Applications
+# (beside the cabby it's built with, if that's Cabby's own folder; else installed)
+CABBY_MAC_APP ?= $(if $(wildcard $(dir $(CABBY))tools/cabby-mac-app),$(dir $(CABBY))tools/cabby-mac-app,cabby-mac-app)
+CabRider.app: cabrider data/cabrider.svg
+	$(CABBY_MAC_APP) CabRider ./cabrider data/cabrider.svg --files "To open and save your files there."
+
 install: cabrider
-	install -Dm755 cabrider $(DESTDIR)$(PREFIX)/bin/cabrider
-	install -Dm644 cabrider.desktop $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
-	install -Dm644 data/cabrider.settings $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
+	mkdir -p $(dir $(DESTDIR)$(PREFIX)/bin/cabrider)
+	install -m755 cabrider $(DESTDIR)$(PREFIX)/bin/cabrider
+	mkdir -p $(dir $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop)
+	install -m644 cabrider.desktop $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop
+	mkdir -p $(dir $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings)
+	install -m644 data/cabrider.settings $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
+ifeq ($(shell uname -s),Darwin)
+	@# (on a Mac: CabRider.app in Applications, opened from Launchpad and the Dock)
+	@# (with a Cabby that has cabby-mac-app, 1.114 or newer: else said, and left)
+	@if command -v $(CABBY_MAC_APP) > /dev/null 2>&1; then \
+		$(MAKE) CabRider.app && mkdir -p $(DESTDIR)$(APPLICATIONS) && rm -rf $(DESTDIR)$(APPLICATIONS)/CabRider.app && \
+		cp -R CabRider.app $(DESTDIR)$(APPLICATIONS)/CabRider.app && \
+		echo "CabRider is in $(APPLICATIONS): open it from Launchpad or Spotlight (and keep it in the Dock)"; \
+	else echo "No CabRider.app: this Cabby hasn't cabby-mac-app (it's in 1.114 and newer)"; fi
+endif
 
 uninstall:
+	rm -rf $(DESTDIR)$(APPLICATIONS)/CabRider.app
 	rm -f $(DESTDIR)$(PREFIX)/bin/cabrider $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop $(DESTDIR)$(PREFIX)/share/cabby/settings/cabrider.settings
 
 clean:
 	rm -f cabrider
+	rm -rf CabRider.app
 
 .PHONY: all apk check test install uninstall clean
