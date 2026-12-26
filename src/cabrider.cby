@@ -3873,12 +3873,20 @@ object rider : gui.window {
 				C.set_color ACCENT
 				C.fill_rectangle X + 13.0 + (Value.length > 0 ? C.text_width(Shown) : 0.0), Y + 10.0, 1.5, 20.0
 			}
+			// (the password typed with Caps Lock on: its sign at the field's end)
+			bool Caps = Which == 2 && Which == LoginField && gui.caps_lock
+			if Caps {
+				look.caps_lock_sign C, X + W - 24.0 - 30.0, Y + 10.0, 20.0
+			}
 			if Which == 0 {
 				add_zone X, Y, W - 24.0, 40.0, ADDRESS, 0, ""
 				C.part "entry", "Address", X, Y, W - 24.0, 40.0
 			} else {
 				add_zone X, Y, W - 24.0, 40.0, LOGIN_FIELD, Which, ""
-				C.part "entry", Which == 1 ? "Name" : "Password", X, Y, W - 24.0, 40.0
+				int Part = C.part "entry", Which == 1 ? "Name" : "Password", X, Y, W - 24.0, 40.0
+				if Caps {
+					C.part_detail Part, "Caps Lock is on"
+				}
 			}
 			Y += 46.0
 		}
