@@ -3044,7 +3044,7 @@ object rider : gui.window {
 	}
 
 	int tile_height {
-		return (int)icon_size + (Phone ? 52 : 44) + (int)(16.0 * tile_zoom)
+		return (int)icon_size + (Phone ? 38 : 44) + (int)(16.0 * tile_zoom)
 	}
 
 	// a tile's name's font: 12 at 100%, bigger and smaller with the tiles
@@ -3055,11 +3055,11 @@ object rider : gui.window {
 
 	int tile_width {
 		int W = (int)(140.0 * Zoom)
-		// (on a phone, at least two across at the size they began: so as
-		// wide as that allows)
-		if Phone && Zoom <= 1.01 {
-			int Half = ((int)files_width - 2 * PAD - look.gap_px) / 2
-			return Half < 120 ? 120 : Half
+		// (on a phone: as narrow as its icon and a short name need, so as
+		// many fit across as can, three on most; spread evenly across)
+		if Phone {
+			int Least = (int)icon_size + 16
+			return Least < 72 ? 72 : Least
 		}
 		return W < 120 ? 120 : W
 	}
