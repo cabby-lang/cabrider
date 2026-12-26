@@ -3590,7 +3590,9 @@ object rider : gui.window {
 
 	void draw_picking {
 		int N = picked_count
-		double X0 = (double)(SIDE + look.gap_px) + 8.0
+		// (across the whole width, the side's strip too: a narrow phone's
+		// five buttons need all of it)
+		double X0 = 8.0
 		double W = (double)C.width - X0 - 8.0
 		double H = 112.0
 		double Y0 = (double)C.height - 8.0 - H
@@ -3612,6 +3614,22 @@ object rider : gui.window {
 		list str Actions = {"copy", "move", "rename", "delete", "more"}
 		double Bw = (W - 12.0) / 5.0
 		double By = Y0 + 52.0
+		// (their words as big as fit under each, a point or two smaller on
+		// a narrow phone; none, if even that's too wide)
+		int Points = 12
+		bool Fit = false
+		while Points >= 10 && !Fit {
+			C.set_font sans(Points)
+			Fit = true
+			for Wd in Words {
+				if C.text_width(Wd) > Bw - 6.0 {
+					Fit = false
+				}
+			}
+			if !Fit {
+				Points--
+			}
+		}
 		for i in Words.length {
 			double Bx = X0 + 6.0 + Bw * (double)i
 			bool Can = Actions[i] != "rename" || N == 1
@@ -3632,9 +3650,11 @@ object rider : gui.window {
 				C.set_line_width 3.0
 				C.path Ix, By + 2.0, 0.9167, "M5 12h.5M12 12h.5M19 12h.5"
 			}
-			C.set_font sans(12)
-			C.set_color Ink
-			look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
+			if Fit {
+				C.set_font sans(Points)
+				C.set_color Ink
+				look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
+			}
 		}
 	}
 
