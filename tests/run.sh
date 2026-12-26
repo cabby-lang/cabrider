@@ -249,6 +249,18 @@ CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH CABRIDER_TELL=1 \
 grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: back up out of Music, Pictures tapped: opened, not picked ($(cat "$WORK/log"))"
 ok "on a phone: back up out of a folder, it's lit softly, and the next tap opens"
 
+# on a phone, a photo shared to it from another app (Android's Share copies
+# it into its cache, and gives it as an argument): held, Save here in
+# Pictures puts it there
+mkdir -p "$WORK/cache/opened"
+echo photo >"$WORK/cache/opened/holiday.jpg"
+CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH/Pictures \
+	CABBY_GUI_SCRIPT="wait 100; $(shot phone-shared) press 1 155 801; wait 100; $(shot phone-saved) close" \
+	"$RIDER" "$WORK/cache/opened/holiday.jpg" >"$WORK/log" 2>&1 || fail "the window, on a phone, shared to"
+[ -f "$PH/Pictures/holiday.jpg" ] || fail "on a phone: a photo shared to it, Save here: in Pictures ($(ls "$PH/Pictures"))"
+[ ! -f "$WORK/cache/opened/holiday.jpg" ] || fail "on a phone: the shared photo moved, not left in the cache"
+ok "on a phone: a photo shared to it, saved where it's told"
+
 # ---- network drives reached directly (as on a phone: the shares library),
 # on a share of Samba's own (if smbd is here, as root, and libsmb2):
 # everything on it copied down to the phone's folder, then Music's copied

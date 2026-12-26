@@ -22,7 +22,7 @@ cabrider: $(SOURCES)
 	$(CABBY) -c src/cabrider.cby -o $@
 
 apk: $(SOURCES)
-	$(CABBY) -c src/cabrider.cby --android --app-name CabRider --app-id org.cabby.cabrider --app-all-files -o cabrider.apk
+	$(CABBY) -c src/cabrider.cby --android --app-name CabRider --app-id org.cabby.cabrider --app-all-files --app-shared "*/*" -o cabrider.apk
 
 check:
 	$(CABBY) --check src/cabrider.cby
