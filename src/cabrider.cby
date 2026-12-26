@@ -298,6 +298,7 @@ object rider : gui.window {
 	str Note                 // something to say, below the files
 	list str Held            // copied or cut, waiting to be pasted
 	bool Moving              // ...and to be moved, not copied
+	bool FromShare           // ...shared to it (Android's Share): saved where it's told
 	bool Sure                // Delete for good, asked once
 	bool DrivesOpen
 	list drive Drives
@@ -769,6 +770,7 @@ object rider : gui.window {
 			list str Those = Held.copy
 			str Into = Here.copy
 			copy_with_drives Those, Into, !Moving
+			FromShare = false
 			Held.clear
 			return
 		}
@@ -783,9 +785,14 @@ object rider : gui.window {
 				Failed++
 			}
 		}
-		Note = Failed > 0 ? "Couldn't " + (Moving ? "move " : "copy ") + Failed.text + " of them" : ""
+		str Said = Failed > 0 ? "Couldn't " + (Moving ? "move " : "copy ") + Failed.text + " of them" : ""
+		if FromShare && Failed == 0 {
+			Said = "Saved " + counted((int)Held.length, "file") + " here"
+		}
+		FromShare = false
 		Held.clear
 		reload
+		Note = Said
 	}
 
 	// to the trash (or, in it, put back or deleted for good)
@@ -927,6 +934,7 @@ object rider : gui.window {
 			paste
 		} else if Action == "cancel" {
 			Held.clear
+			FromShare = false
 		} else if Action == "restore" {
 			restore_picked
 		} else if Action == "for good" {
@@ -3383,7 +3391,18 @@ object rider : gui.window {
 			Actions.add "give up"
 			return
 		}
-		if Held.length > 0 {
+		if Held.length > 0 && FromShare {
+			// (shared to it from another app: put where it's told)
+			Says = "Saving " + counted((int)Held.length, "shared file")
+			str Them = Held.length == 1 ? "it" : "them"
+			More = searching ? "Go to a folder to save " + Them + " in" : "Go to the folder for " + Them + ", then Save here"
+			if !searching {
+				Words.add "Save here"
+				Actions.add "paste"
+			}
+			Words.add "Cancel"
+			Actions.add "cancel"
+		} else if Held.length > 0 {
 			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
 			More = searching ? "Go to a folder to put them in" : "Paste them here, or in a folder"
 			if !searching {
@@ -4547,6 +4566,12 @@ int main int Argc, str Argv[] {
 		} else if A == "--in" && HasNext {
 			I++
 			shell.set "CABRIDER_START", Argv[I]
+		} else if A.contains "/cache/opened/" {
+			// (shared to it from another app, on a phone: copied into its
+			// cache by Android's Share; held, to be saved where it's told)
+			R.Held.add A.copy
+			R.Moving = true
+			R.FromShare = true
 		} else if !A.starts_with("--") {
 			str Start = A.copy
 			if !Start.starts_with "/" {
