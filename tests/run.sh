@@ -108,7 +108,7 @@ chmod +x "$WORK/gio/gio"
 export GIO_LOG=$WORK/gio.log
 mkdir -p "$HOME/.local/share/cabrider"
 printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
-PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 430; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
+PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 655; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
 grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio: $(cat "$GIO_LOG" 2>/dev/null) $(cat "$WORK/log")"
 ! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
 ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
@@ -119,9 +119,16 @@ mkdir -p "$WORK/mnt/photos" "$WORK/mnt/music"
 printf '//nas/Music %s cifs user,noauto 0 0\n# a comment\n/dev/sda1 / ext4 defaults 0 1\n' "$WORK/mnt/music" >"$WORK/fstab"
 printf 'nas:/photos %s nfs4 rw 0 0\nproc /proc proc rw 0 0\n' "$WORK/mnt/photos" >"$WORK/mounts"
 rm -f "$HOME/.local/share/cabrider/drives"
-CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 400; wait 50;"
+CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 655; wait 50;"
 grep -q "^here: $WORK/mnt/photos$" "$WORK/log" || fail "the system's network drives, and one mounted, gone to: $(cat "$WORK/log")"
 ok "the system's network drives (fstab's, and those mounted), listed; one mounted, gone to"
+
+# the drives card's −: CabRider's own drive removed (forgotten); the
+# system's, fstab's, can't be
+printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
+run "press 1 28 645; wait 50; press 1 430 594; wait 50; $(shot drives-remove) press 1 420 646; wait 50; $(shot drives-removed)"
+! grep -q nas "$HOME/.local/share/cabrider/drives" 2>/dev/null || fail "the drives card's −, and Remove: the drive forgotten"
+ok "the drives card's −: a drive removed"
 
 run "press 1 644 126; key ctrl+c; double 1 481 126; key ctrl+v; wait 50; $(shot copied)"
 [ -f "$L/Scales/chord-chart.png" ] && [ -f "$L/chord-chart.png" ] || fail "Ctrl+C, a folder opened, Ctrl+V: a copy"

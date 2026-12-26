@@ -12,7 +12,13 @@ struct drive {
 	str Name       // "Shared on nas"
 	str Address    // "smb://nas/Shared"
 	bool Connected
+	int From       // where it's from: KEPT, FSTAB, MOUNTED or FOUND
 }
+
+const int KEPT = 0      // CabRider's own, kept as each was first connected to
+const int FSTAB = 1     // the system's, in /etc/fstab
+const int MOUNTED = 2   // the system's, mounted now (not in fstab)
+const int FOUND = 3     // connected by another program (gio's)
 
 str drives.file {
 	return directories.save_folder("cabrider") + "/drives"
@@ -75,6 +81,24 @@ void drives.keep const str &Address {
 		}
 	}
 	files.append drives.file, drives.name_for(A) + "\t" + A + "\n"
+}
+
+// a drive kept no longer (it's found by its address)
+void drives.forget const str &Address {
+	str A = drives.plain Address
+	list str Lines
+	for D in drives.kept {
+		if D.Address != A {
+			Lines.add D.Name + "\t" + D.Address
+		}
+	}
+	if Lines.length == 0 {
+		files.delete drives.file else {
+			return
+		}
+		return
+	}
+	files.write drives.file, Lines.join("\n") + "\n"
 }
 
 // a line of `gio mount -l` that's a network drive connected: its address
@@ -215,6 +239,7 @@ list drive drives.system {
 			D.Address = drives.unescaped F[1]
 			D.Name = listing.name_of(D.Address) + " on " + drives.host_of(drives.unescaped(F[0]))
 			D.Connected = Mounted.contains D.Address
+			D.From = FSTAB
 			Seen.add D.Address.copy
 			// (another user's: not shown)
 			str Options = F.length >= 4 ? F[3] : ""
@@ -234,6 +259,7 @@ list drive drives.system {
 					D.Address = Folder.copy
 					D.Name = listing.name_of(Folder) + " on " + drives.host_of(drives.unescaped(F[0]))
 					D.Connected = true
+					D.From = MOUNTED
 					Seen.add Folder.copy
 					Out.add D
 				}
