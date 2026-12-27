@@ -2572,7 +2572,12 @@ object rider : gui.window {
 	// a thing's thumbnail, drawn in a Size square at X, Y: false if it has
 	// none (yet: it's asked for), and its icon's drawn instead
 	bool draw_thumbnail int I, double X, double Y, double Size {
-		if !Thumbnails || on_a_network(Here) {
+		// (a network drive reached through gio's folder is left as icons;
+		// one reached directly gets them, its files fetched a few at a time)
+		if !Thumbnails || (on_a_network(Here) && !remote.is(Here)) {
+			return false
+		}
+		if remote.is(Here) && Shown[I].Size > FARTHEST {
 			return false
 		}
 		str Kind = thumbs.kind_of Shown[I].Name, Shown[I].Size
@@ -2684,6 +2689,14 @@ object rider : gui.window {
 		ThumbWanted = Later
 		if ThumbPaths.length == 0 {
 			return
+		}
+		Maker.Roots.clear
+		Maker.Users.clear
+		Maker.Passwords.clear
+		for R in Remotes {
+			Maker.Roots.add R.Root.copy
+			Maker.Users.add R.User.copy
+			Maker.Passwords.add R.Password.copy
 		}
 		Maker.Paths = ThumbPaths.copy
 		Maker.Kinds = ThumbKinds.copy
