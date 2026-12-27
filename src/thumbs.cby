@@ -273,7 +273,7 @@ object thumbnailer : threads.worker {
 					}
 					str From = Paths[i].copy
 					long Big = Sizes[i]
-					str Here = fetched(From, Big)
+					str Here = fetched From, Big
 					if Here.length > 0 {
 						File = thumbs.make_from Paths[i], Here, Kinds[i], Sizes[i], Changes[i], W, H
 						files.delete Here

@@ -2156,13 +2156,13 @@ object rider : gui.window {
 			Copier.Passwords.add R.Password.copy
 		}
 		str To = listing.join Folder, listing.name_of(Path)
-		if type_of(Path).starts_with("image/") {
+		if type_of(Path).starts_with "image/" {
 			// (a photo: it and those nearest it in its folder fetched into
 			// a folder of their own, kept while it's the one being looked
 			// through, so a viewer can go through them, as on the phone)
 			str Up = listing.parent Path
 			str Near = Folder + "/net-" + hashes.md5(Up)
-			for F in directories.list(Folder) {
+			for F in directories.list Folder {
 				if F.starts_with("net-") && Folder + "/" + F != Near {
 					list str Rm = {"rm", "-rf", "--", Folder + "/" + F}
 					shell.program_status Rm
@@ -2187,7 +2187,7 @@ object rider : gui.window {
 					}
 					str Other = Shown[J].Path.copy
 					long Big = Shown[J].Size
-					if type_of(Other).starts_with("image/") {
+					if type_of(Other).starts_with "image/" {
 						str Beside = listing.join Near, listing.name_of(Other)
 						fetch_into Other, Beside, Big
 						Got++
