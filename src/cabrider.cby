@@ -3044,7 +3044,8 @@ object rider : gui.window {
 	}
 
 	int tile_height {
-		return (int)icon_size + (Phone ? 38 : 44) + (int)(16.0 * tile_zoom)
+		// (a phone's: room for a name on two lines)
+		return (int)icon_size + (Phone ? 38 + (int)line_height : 44) + (int)(16.0 * tile_zoom)
 	}
 
 	// a tile's name's font: 12 at 100%, bigger and smaller with the tiles
@@ -3101,7 +3102,48 @@ object rider : gui.window {
 	void draw_tile int I, double X, double Y, double W {
 		C.set_font tile_font
 		str Name = look.fitted C, Shown[I].Name, W - 16.0
-		double Bw = C.text_width(Name) + 24.0
+		// (on a phone, where tiles are narrow: the name on two lines, so
+		// more of it's read; what's left over, cut short on the second)
+		list str Lines = {Name.copy}
+		str Font = tile_font
+		if Phone {
+			str Full = Shown[I].Name.copy
+			// (a word too wide for the tile: the name a point or two
+			// smaller, rather than the word cut in two)
+			int Points = (int)(12.0 * tile_zoom + 0.5)
+			for Less in 3 {
+				Font = "Sans " + (Points - (int)Less).text
+				C.set_font Font
+				bool Fits = true
+				for Word in Full.split " " {
+					if C.text_width(Word) > W + 6.0 {
+						Fits = false
+					}
+				}
+				if Fits {
+					break
+				}
+			}
+			list str All = wrapped Full, W + 6.0
+			if All.length > 1 {
+				Lines.clear
+				Lines.add All[0].copy
+				list str Rest
+				for k in All.length {
+					if k > 0 {
+						Rest.add All[k].copy
+					}
+				}
+				str Second = Rest.join " "
+				Lines.add look.fitted(C, Second, W + 6.0)
+			}
+		}
+		double Widest = 0.0
+		for L in Lines {
+			double Lw = C.text_width L
+			Widest = Lw > Widest ? Lw : Widest
+		}
+		double Bw = Widest + 24.0
 		Bw = Bw < 84.0 ? 84.0 : (Bw > W - 8.0 ? W - 8.0 : Bw)
 		if Renaming == I {
 			Bw = W - 8.0
@@ -3148,9 +3190,13 @@ object rider : gui.window {
 		if Renaming == I {
 			draw_rename Bx + 4.0, Y + Icon + 20.0, Bw - 8.0
 		} else {
-			C.set_font tile_font
+			C.set_font Font
 			C.set_color TEXT
-			look.write_centered C, X + W / 2.0, Y + Icon + 24.0, Name
+			double LineH = line_height
+			for k in Lines.length {
+				str L = Lines[k].copy
+				look.write_centered C, X + W / 2.0, Y + Icon + 24.0 + (double)k * LineH, L
+			}
 		}
 		add_zone Bx, By, Bw, Bh, ITEM, I, ""
 	}
@@ -3544,7 +3590,9 @@ object rider : gui.window {
 
 	void draw_picking {
 		int N = picked_count
-		double X0 = (double)(SIDE + look.gap_px) + 8.0
+		// (across the whole width, the side's strip too: a narrow phone's
+		// five buttons need all of it)
+		double X0 = 8.0
 		double W = (double)C.width - X0 - 8.0
 		double H = 112.0
 		double Y0 = (double)C.height - 8.0 - H
@@ -3566,6 +3614,22 @@ object rider : gui.window {
 		list str Actions = {"copy", "move", "rename", "delete", "more"}
 		double Bw = (W - 12.0) / 5.0
 		double By = Y0 + 52.0
+		// (their words as big as fit under each, a point or two smaller on
+		// a narrow phone; none, if even that's too wide)
+		int Points = 12
+		bool Fit = false
+		while Points >= 10 && !Fit {
+			C.set_font sans(Points)
+			Fit = true
+			for Wd in Words {
+				if C.text_width(Wd) > Bw - 6.0 {
+					Fit = false
+				}
+			}
+			if !Fit {
+				Points--
+			}
+		}
 		for i in Words.length {
 			double Bx = X0 + 6.0 + Bw * (double)i
 			bool Can = Actions[i] != "rename" || N == 1
@@ -3586,9 +3650,11 @@ object rider : gui.window {
 				C.set_line_width 3.0
 				C.path Ix, By + 2.0, 0.9167, "M5 12h.5M12 12h.5M19 12h.5"
 			}
-			C.set_font sans(12)
-			C.set_color Ink
-			look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
+			if Fit {
+				C.set_font sans(Points)
+				C.set_color Ink
+				look.write_centered C, Bx + Bw / 2.0, By + 30.0, Words[i]
+			}
 		}
 	}
 
@@ -4065,6 +4131,11 @@ object rider : gui.window {
 
 	// a text in lines no wider than Width, in the font set (broken between
 	// words; a word longer than a line, at its "/" and ":" too)
+	// a line of the tiles' names, and the room under it
+	double line_height {
+		return 12.0 * tile_zoom * 1.4 + 2.0
+	}
+
 	list str wrapped const str &Text, double Width {
 		list str Lines
 		str Line
