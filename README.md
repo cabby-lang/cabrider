@@ -150,7 +150,7 @@ make test       # its tests (Cabpatch's part only if cabpatch is installed)
 sudo make install   # (sudo make uninstall takes it out again)
 ```
 
-It needs Cabby 1.122.0 or newer (its boxes are Cabby's own text box). For Cabpatch to tile it with no border,
+It needs Cabby 1.122.0 or newer (its boxes are Cabby's own text box; a photo opened on a phone lends those beside it to the viewer). For Cabpatch to tile it with no border,
 add this to Cabpatch's config:
 
 ```cabby

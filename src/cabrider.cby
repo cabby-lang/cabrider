@@ -42,6 +42,7 @@ use local apps
 use local icons
 use local thumbs
 use mime
+use hashes
 
 const int TOP = 52           // the path bar's height
 const int SIDE = 56          // the places' width
@@ -2155,9 +2156,59 @@ object rider : gui.window {
 			Copier.Passwords.add R.Password.copy
 		}
 		str To = listing.join Folder, listing.name_of(Path)
-		Copier.Jobs.add "down\t" + Path + "\t" + To + "\tcopy"
+		if type_of(Path).starts_with("image/") {
+			// (a photo: it and those nearest it in its folder fetched into
+			// a folder of their own, kept while it's the one being looked
+			// through, so a viewer can go through them, as on the phone)
+			str Up = listing.parent Path
+			str Near = Folder + "/net-" + hashes.md5(Up)
+			for F in directories.list(Folder) {
+				if F.starts_with("net-") && Folder + "/" + F != Near {
+					list str Rm = {"rm", "-rf", "--", Folder + "/" + F}
+					shell.program_status Rm
+				}
+			}
+			directories.make Near
+			To = listing.join Near, listing.name_of(Path)
+			fetch_into Path, To, -1
+			int At = -1
+			for i in Shown.length {
+				if Shown[i].Path == Path {
+					At = (int)i
+				}
+			}
+			int Got = 0
+			int D = 1
+			while At >= 0 && Got < 8 && (At - D >= 0 || At + D < (int)Shown.length) {
+				for Side in 2 {
+					int J = Side == 0 ? At + D : At - D
+					if J < 0 || J >= (int)Shown.length || Got >= 8 || Shown[J].Folder || Shown[J].Size > FARTHEST {
+						continue
+					}
+					str Other = Shown[J].Path.copy
+					long Big = Shown[J].Size
+					if type_of(Other).starts_with("image/") {
+						str Beside = listing.join Near, listing.name_of(Other)
+						fetch_into Other, Beside, Big
+						Got++
+					}
+				}
+				D++
+			}
+		} else {
+			Copier.Jobs.add "down\t" + Path + "\t" + To + "\tcopy"
+		}
 		Copier.Open = To.copy
 		start_copier
+	}
+
+	// a network drive's file to be fetched to To (unless it's there
+	// already, as big as Size: fetched before; -1, always)
+	void fetch_into const str &From, const str &To, long Size {
+		if Size >= 0 && files.exists(To) && files.size(To) == Size {
+			return
+		}
+		Copier.Jobs.add "down\t" + From + "\t" + To + "\tcopy"
 	}
 
 	void copier_said {
