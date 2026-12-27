@@ -157,6 +157,12 @@ run_in() { CABBY_GUI_SCRIPT="wait 100; $2 close" "$RIDER" "$1" >"$WORK/log" 2>&1
 run_in "$D" "press 1 318 126; key f2; key ctrl+a; key n; key e; key w; key .; key t; key x; key t; $(shot renaming) key enter; wait 50"
 [ -f "$D/new.txt" ] && [ ! -f "$D/a.txt" ] || fail "F2: a.txt renamed new.txt ($(ls "$D"))"
 ok "F2: a name changed, typed in place"
+# (all before its ending chosen as it starts: what's typed takes its place;
+# Shift+Left chooses back a letter, and typing takes its place too)
+run_in "$D" "press 1 481 126; key f2; key b; key c; key shift+left; key d; key enter; wait 50"
+[ -f "$D/bd.txt" ] && [ ! -f "$D/new.txt" ] || fail "F2: all before .txt chosen, typed over; Shift+Left chose a letter ($(ls "$D"))"
+ok "F2: the name's box, as a text box (chosen, typed over, Shift)"
+mv "$D/bd.txt" "$D/new.txt"
 
 run_in "$D" "right 1 318 126; wait 50; $(shot menu) key end; key enter; wait 50"
 [ -f "$TRASH/b.txt" ] && [ ! -f "$D/b.txt" ] || fail "the menu, End, Enter: b.txt to the trash ($(ls "$D"))"

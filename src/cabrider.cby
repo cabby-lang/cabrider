@@ -282,10 +282,7 @@ object rider : gui.window {
 	bool ChooseMany        // --multiple: several files
 	bool ChooseFolder      // --folder: a folder, not a file
 	bool Saving            // --save: where to save, and its name
-	str SaveName           // --name: the name to save as, typed over
-	double NameShift       // (a long name: how far it's moved left in its box)
-	bool NameFresh         // (saving) the name as it was suggested: what's typed first takes the place of all before its extension
-	long NameAt = -1       // (saving) where in the name what's typed goes (-1: its end)
+	look.text_box NameBox  // --name: the name to save as, typed over (as suggested, all before its extension chosen)
 	str ChooseTitle        // --title: what the program asked
 	bool Chose             // chosen (else, closed: cancelled)
 	list str Back
@@ -312,7 +309,7 @@ object rider : gui.window {
 	bool DrivesOpen
 	int DrivesShow           // SHOW_DRIVES, SHOW_ADD or SHOW_REMOVE
 	list drive Drives
-	str Address              // typed into the drives card
+	look.text_box AddressBox // typed into the drives card: an address
 	str DriveNote
 	bool AskLogin            // the drive asked for a name and password: fields for them
 	int LoginField           // what's typed into: 0 the address, 1 the name, 2 the password (-1: none yet)
@@ -321,8 +318,8 @@ object rider : gui.window {
 	str TypingInto           // which box it's typing into, and how often the program changed its text (fresh_typing)
 	int Rewritten
 	int Came = -1            // a phone's: the folder just come up out of, lit softly (not picked)
-	str LoginUser
-	str LoginPassword        // (sent only to gio's input, as it asks; never kept or logged)
+	look.text_box UserBox    // the name it asks for
+	look.text_box PassBox    // the password (Secret: dots; sent only to gio's input, as it asks; never kept or logged)
 	str GioSaid              // gio's last complaint (its error output)
 	str LoginFor             // the address that asked for them
 	bool Phone               // on a phone (one window): its files from its storage, network drives reached directly
@@ -357,8 +354,7 @@ object rider : gui.window {
 	bool AppsRead
 	// a name being changed (F2): which, what it is now, where the cursor is
 	int Renaming = -1
-	str RenameText
-	long RenameAt
+	look.text_box RenameBox  // the name being changed
 	// dragging: pressed on a thing, moved, let go on a folder
 	int Pressed = -1
 	int PressX
@@ -692,9 +688,8 @@ object rider : gui.window {
 		// the one to save as)
 		if Choosing {
 			if Saving && Paths.length == 1 && files.exists(Paths[0]) {
-				SaveName = listing.name_of Paths[0]
-				NameFresh = false
-				NameAt = -1
+				str Was = listing.name_of Paths[0]
+				NameBox.set Was
 				choose_now
 			} else if !Saving && !ChooseFolder {
 				choose_now
@@ -885,7 +880,7 @@ object rider : gui.window {
 	void choose_now {
 		list str Out
 		if Saving {
-			str Name = SaveName.trim
+			str Name = NameBox.Text.trim
 			if Name.length == 0 || Name.contains("/") {
 				Note = "Type a name to save it as"
 				return
@@ -1301,18 +1296,20 @@ object rider : gui.window {
 			}
 		}
 		Renaming = I
-		RenameText = Shown[I].Name.copy
-		// (the cursor before its ending: "notes|.txt", as a name's changed)
-		RenameAt = RenameText.length
+		str Was = Shown[I].Name.copy
+		RenameBox.set Was
+		// (all before its ending chosen, so what's typed takes its place:
+		// "[notes].txt"; a folder's whole name)
+		RenameBox.choose_all
 		if !Shown[I].Folder {
 			long Dot = -1
-			for k in RenameText.length {
-				if RenameText[k] == '.' && k > 0 {
+			for k in Was.length {
+				if Was[k] == '.' && k > 0 {
 					Dot = (long)k
 				}
 			}
 			if Dot > 0 {
-				RenameAt = Dot
+				RenameBox.Caret = Dot
 			}
 		}
 		Cursor = I
@@ -1326,7 +1323,7 @@ object rider : gui.window {
 			Renaming = -1
 			return true
 		}
-		str Name = RenameText.trim
+		str Name = RenameBox.Text.trim
 		str From = Shown[Renaming].Path.copy
 		if Name == Shown[Renaming].Name {
 			Renaming = -1
@@ -1386,53 +1383,10 @@ object rider : gui.window {
 			Note = ""
 		} else if K == "enter" {
 			finish_rename
-		} else if K == "backspace" {
-			if RenameAt > 0 {
-				long From = RenameAt - 1
-				while From > 0 && look.inside_a_letter(RenameText, From) {
-					From--
-				}
-				str Before = From > 0 ? RenameText[0 to From - 1] : ""
-				str After = RenameAt < RenameText.length ? RenameText[RenameAt to] : ""
-				RenameText = Before + After
-				RenameAt = From
-			}
-		} else if K == "delete" {
-			if RenameAt < RenameText.length {
-				long To = RenameAt + 1
-				while To < RenameText.length && look.inside_a_letter(RenameText, To) {
-					To++
-				}
-				str Before = RenameAt > 0 ? RenameText[0 to RenameAt - 1] : ""
-				str After = To < RenameText.length ? RenameText[To to] : ""
-				RenameText = Before + After
-			}
-		} else if K == "left" {
-			if RenameAt > 0 {
-				RenameAt--
-				while RenameAt > 0 && look.inside_a_letter(RenameText, RenameAt) {
-					RenameAt--
-				}
-			}
-		} else if K == "right" {
-			if RenameAt < RenameText.length {
-				RenameAt++
-				while RenameAt < RenameText.length && look.inside_a_letter(RenameText, RenameAt) {
-					RenameAt++
-				}
-			}
-		} else if K == "home" {
-			RenameAt = 0
-		} else if K == "end" {
-			RenameAt = RenameText.length
-		} else if K == "ctrl+a" {
-			RenameText = ""
-			RenameAt = 0
-		} else if is_letter K {
-			str Before = RenameAt > 0 ? RenameText[0 to RenameAt - 1] : ""
-			str After = RenameAt < RenameText.length ? RenameText[RenameAt to] : ""
-			RenameText = Before + K + After
-			RenameAt += K.length
+		} else {
+			// (the box's own keys: typing, the arrows, Shift choosing,
+			// Backspace, Delete, Ctrl+A, C, X, V)
+			RenameBox.key K
 		}
 	}
 
@@ -1658,13 +1612,13 @@ object rider : gui.window {
 	void open_drives {
 		DrivesOpen = true
 		DrivesShow = SHOW_DRIVES
-		Address = ""
+		AddressBox.set ""
 		Rewritten++
 		DriveNote = ""
 		AskLogin = false
 		LoginField = -1
-		LoginUser = ""
-		LoginPassword = ""
+		UserBox.set ""
+		PassBox.set ""
 		Drives = drives.kept
 		// (and the system's own: fstab's, and those mounted now)
 		for D in drives.system {
@@ -1741,17 +1695,17 @@ object rider : gui.window {
 			return
 		}
 		str A = Connecting.copy
-		LoginPassword = ""
+		PassBox.set ""
 		if Status != 0 {
 			if Status == 127 {
 				DriveNote = "gio isn't installed (gvfs)"
 			} else if asks_login GioSaid {
 				// (a name given, and refused: said so, not that one's wanted)
-				DriveNote = AskLogin || LoginUser.length > 0 ? "That name or password didn't work: type the password again" : "It asks for a name and password"
+				DriveNote = AskLogin || UserBox.Text.length > 0 ? "That name or password didn't work: type the password again" : "It asks for a name and password"
 				AskLogin = true
 				LoginFor = A.copy
 				DrivesShow = SHOW_ADD
-				LoginField = LoginUser.length == 0 ? 1 : 2
+				LoginField = UserBox.Text.length == 0 ? 1 : 2
 			} else {
 				// (gio's own words, after its "gio: smb://...: ")
 				str Why = GioSaid.copy
@@ -1796,9 +1750,9 @@ object rider : gui.window {
 		DriveNote = ""
 		AskLogin = false
 		LoginFor = ""
-		Address = ""
-		LoginUser = ""
-		LoginPassword = ""
+		AddressBox.set ""
+		UserBox.set ""
+		PassBox.set ""
 		Rewritten++
 		LoginField = Show == SHOW_ADD && !Phone ? 0 : -1
 		C.redraw
@@ -1849,7 +1803,7 @@ object rider : gui.window {
 	// address like nas/share, smb:// before it); or, with none, the drive
 	// that asked for a name and password
 	void connect_typed {
-		str To = Address.length == 0 && AskLogin ? LoginFor.copy : Address.trim
+		str To = AddressBox.Text.length == 0 && AskLogin ? LoginFor.copy : AddressBox.Text.trim
 		if To.length == 0 {
 			DriveNote = "Type its address first"
 			LoginField = 0
@@ -1857,7 +1811,7 @@ object rider : gui.window {
 		}
 		if !To.contains("://") {
 			To = (To.starts_with("//") ? "smb:" : "smb://") + To
-			Address = To.copy
+			AddressBox.set To
 			Rewritten++
 		}
 		if !drives.is_address(To) && !To.starts_with("smb://") {
@@ -1879,7 +1833,7 @@ object rider : gui.window {
 		Connecting = drives.plain To
 		DriveNote = "Connecting…"
 		GioSaid = ""
-		if !AskLogin && LoginUser.length == 0 && LoginPassword.length == 0 {
+		if !AskLogin && UserBox.Text.length == 0 && PassBox.Text.length == 0 {
 			// (with nothing to read: a drive that asks for a password fails,
 			// not waits, and says so; then its name and password are asked for)
 			Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>&1"
@@ -1892,16 +1846,16 @@ object rider : gui.window {
 		str Where = Connecting.copy
 		bool Smb = Where.starts_with "smb://"
 		long Scheme = Where.find "://"
-		if !Smb && Scheme > 0 && LoginUser.length > 0 && !Where[Scheme + 3 to].contains("@") {
-			Where = Where[0 to Scheme + 2] + LoginUser + "@" + Where[Scheme + 3 to]
+		if !Smb && Scheme > 0 && UserBox.Text.length > 0 && !Where[Scheme + 3 to].contains("@") {
+			Where = Where[0 to Scheme + 2] + UserBox.Text + "@" + Where[Scheme + 3 to]
 		}
 		Gio.start "gio mount '" + Where.replace("'", "") + "' 2>&1"
 		if Smb {
-			str User = LoginUser.copy
+			str User = UserBox.Text.copy
 			Gio.send User
 			Gio.send ""
 		}
-		str Password = LoginPassword.copy
+		str Password = PassBox.Text.copy
 		Gio.send Password
 		Gio.end_input
 		C.redraw
@@ -2028,9 +1982,9 @@ object rider : gui.window {
 			return
 		}
 		str Root = remote.root Address
-		bool Typed = AskLogin || LoginUser.length > 0 || LoginPassword.length > 0
-		str User = Typed ? LoginUser.copy : ""
-		str Password = Typed ? LoginPassword.copy : ""
+		bool Typed = AskLogin || UserBox.Text.length > 0 || PassBox.Text.length > 0
+		str User = Typed ? UserBox.Text.copy : ""
+		str Password = Typed ? PassBox.Text.copy : ""
 		// (one kept: its name and password)
 		if !Typed {
 			str Kept = keyring_login Root
@@ -2046,7 +2000,7 @@ object rider : gui.window {
 				break
 			}
 		}
-		LoginPassword = ""
+		PassBox.set ""
 		if !add_remote(Root, User, Password) {
 			// (a name and password wanted: the ones given didn't work, or none
 			// were and the server wouldn't let it in without; not a share's
@@ -2060,7 +2014,7 @@ object rider : gui.window {
 				AskLogin = true
 				LoginFor = Address.copy
 				DrivesShow = SHOW_ADD
-				LoginField = LoginUser.length == 0 ? 1 : 2
+				LoginField = UserBox.Text.length == 0 ? 1 : 2
 			}
 			C.redraw
 			return
@@ -3075,6 +3029,12 @@ object rider : gui.window {
 		return "Sans " + (Points < 10 ? 10 : Points).text
 	}
 
+	// its size
+	double tile_font_size {
+		int Points = (int)(12.0 * tile_zoom + 0.5)
+		return (double)(Points < 10 ? 10 : Points)
+	}
+
 	int tile_width {
 		int W = (int)(140.0 * Zoom)
 		// (on a phone: as narrow as its icon and a short name need, so as
@@ -3508,7 +3468,7 @@ object rider : gui.window {
 		int N = picked_count
 		if Choosing && Held.length == 0 {
 			if Saving {
-				Says = "Save as: " + SaveName + "▏"
+				Says = "Save as: " + NameBox.Text + "▏"
 				More = Note.length > 0 ? Note.copy : "Type its name; it's saved here"
 				Words.add Sure ? "Replace" : "Save"
 			} else if ChooseFolder {
@@ -3769,29 +3729,9 @@ object rider : gui.window {
 			C.set_line_width 1.5
 			C.round_rectangle X0 + 12.0, Fy, Fw, 32.0, look.control_radius
 			C.set_font sans(13)
-			str Shown = look.fitted C, SaveName, Fw - 20.0
-			double Tx = X0 + 22.0
-			if NameFresh {
-				// (what typing takes the place of, picked: all before the extension)
-				str Stem = name_stem SaveName
-				double Sw = C.text_width look.fitted(C, Stem, Fw - 20.0)
-				C.set_color ACCENT
-				C.fill_round_rectangle Tx - 2.0, Fy + 7.0, Sw + 4.0, 18.0, 3.0
-				C.set_color ON_ACCENT
-				C.write Tx, Fy + 8.0, look.fitted(C, Stem, Fw - 20.0)
-				C.set_color TEXT
-				str After = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
-				C.write Tx + Sw, Fy + 8.0, After
-			} else {
-				C.set_color TEXT
-				C.write Tx, Fy + 8.0, Shown
-				long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
-				str Before = At > 0 ? SaveName[0 to At - 1] : ""
-				double Cx = Tx + C.text_width(Before) + 1.0
-				if Cx < X0 + 12.0 + Fw - 6.0 {
-					C.fill_rectangle Cx, Fy + 7.0, 1.5, 18.0
-				}
-			}
+			C.set_color TEXT
+			NameBox.Size = 13.0
+			NameBox.draw C, X0 + 22.0, Fy, Fw - 20.0, 32.0, true
 			At = Fy + 32.0 + 8.0
 		} else {
 			C.set_font bold(13)
@@ -3874,37 +3814,9 @@ object rider : gui.window {
 		C.round_rectangle Fx, Fy, Fw, Fh, look.control_radius
 		C.set_line_width 1.0
 		C.set_font sans(14)
-		double Room = Fw - 24.0
-		long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
-		str Before = At > 0 ? SaveName[0 to At - 1] : ""
-		double Cx = C.text_width Before
-		// (a long name: moved left so the caret, at its end, shows)
-		if Cx - NameShift > Room {
-			NameShift = Cx - Room
-		} else if Cx < NameShift {
-			NameShift = Cx
-		}
-		NameShift = NameShift < 0.0 ? 0.0 : NameShift
-		double Tx = Fx + 12.0 - NameShift
-		double Ty = Fy + (Fh - 14.0 * 1.25) / 2.0
-		C.clip Fx + 4.0, Fy + 2.0, Fw - 8.0, Fh - 4.0
-		if NameFresh {
-			// (what typing takes the place of, picked: all before the extension)
-			str Stem = name_stem SaveName
-			double Sw = C.text_width Stem
-			C.set_color ACCENT
-			C.fill_round_rectangle Tx - 2.0, Ty - 1.0, Sw + 4.0, 20.0, 3.0
-			C.set_color ON_ACCENT
-			C.write Tx, Ty, Stem
-			C.set_color TEXT
-			str After = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
-			C.write Tx + Sw, Ty, After
-		} else {
-			C.set_color TEXT
-			C.write Tx, Ty, SaveName
-			C.fill_rectangle Tx + Cx, Ty - 1.0, 1.5, 20.0
-		}
-		C.unclip
+		C.set_color TEXT
+		NameBox.Size = 14.0
+		NameBox.draw C, Fx + 12.0, Fy, Fw - 24.0, Fh, true
 		// a note (a file of that name is there), under the box on a wide window
 		if More.length > 0 && Note.length > 0 && !Narrow {
 			C.set_font sans(11)
@@ -3938,19 +3850,10 @@ object rider : gui.window {
 		C.set_color ACCENT
 		C.set_line_width 1.0
 		C.round_rectangle X + 0.5, Y + 0.5, W - 1.0, 23.0, 6.0
-		// (the end of a long name shows, where the cursor is)
-		str Before = RenameText[0 to RenameAt - 1]
-		if RenameAt == 0 {
-			Before = ""
-		}
-		double Room = W - 12.0
-		double Shift = C.text_width(Before) > Room - 4.0 ? C.text_width(Before) - (Room - 4.0) : 0.0
-		C.clip X + 4.0, Y, W - 8.0, 24.0
 		C.set_color TEXT
-		C.write X + 6.0 - Shift, Y + 4.0, RenameText
-		C.fill_rectangle X + 6.0 - Shift + C.text_width(Before), Y + 4.0, 1.5, 16.0
-		C.unclip
-		C.part "entry", "New name: " + RenameText, X, Y, W, 24.0
+		RenameBox.Size = tile_font_size
+		RenameBox.draw C, X + 6.0, Y, W - 12.0, 24.0, true
+		C.part "entry", "New name: " + RenameBox.Text, X, Y, W, 24.0
 	}
 
 	// ---- dragging
@@ -4203,20 +4106,26 @@ object rider : gui.window {
 				C.set_line_width 1.5
 				C.round_rectangle X + 0.75, Y + 0.75, W - 25.5, 38.5, look.control_radius
 			}
-			str Value = Which == 0 ? Address.copy : (Which == 1 ? LoginUser.copy : "•".repeat(LoginPassword.length))
+			long Typed = Which == 0 ? AddressBox.Text.length : (Which == 1 ? UserBox.Text.length : PassBox.Text.length)
 			C.set_font sans(13)
-			str Shown = ""
-			if Value.length > 0 {
-				C.set_color TEXT
-				Shown = look.fitted C, Value, W - 60.0
-				C.write X + 12.0, Y + 11.0, Shown
-			} else {
+			if Typed == 0 {
 				C.set_color SUBTEXT
 				C.write X + 12.0, Y + 11.0, Which == 0 ? (AskLogin ? look.fitted(C, LoginFor, W - 60.0) : Hint.copy) : (Which == 1 ? "Name (if it asks)" : "Password (if it asks)")
 			}
-			if Which == LoginField {
-				C.set_color ACCENT
-				C.fill_rectangle X + 13.0 + (Value.length > 0 ? C.text_width(Shown) : 0.0), Y + 10.0, 1.5, 20.0
+			// (the box itself: its words, what's chosen, and the caret while it's typed in)
+			C.set_color TEXT
+			double Room = W - 24.0 - 24.0 - (Which == 2 ? 30.0 : 0.0)
+			bool Into = Which == LoginField
+			if Which == 0 {
+				AddressBox.Size = 13.0
+				AddressBox.draw C, X + 12.0, Y + 4.0, Room, 32.0, Into
+			} else if Which == 1 {
+				UserBox.Size = 13.0
+				UserBox.draw C, X + 12.0, Y + 4.0, Room, 32.0, Into
+			} else {
+				PassBox.Secret = true
+				PassBox.Size = 13.0
+				PassBox.draw C, X + 12.0, Y + 4.0, Room, 32.0, Into
 			}
 			// (the password typed with Caps Lock on: its sign at the field's end)
 			bool Caps = Which == 2 && Which == LoginField && gui.caps_lock
@@ -4242,7 +4151,7 @@ object rider : gui.window {
 			C.set_color SUBTEXT
 			C.write X + 6.0, Y + 11.0, DriveNote
 		}
-		bool Can = Address.length > 0 || (AskLogin && LoginFor.length > 0)
+		bool Can = AddressBox.Text.length > 0 || (AskLogin && LoginFor.length > 0)
 		C.set_font bold(13)
 		double Bw = C.text_width("Connect") + 36.0
 		double Bx = X + W - 24.0 - Bw
@@ -4308,6 +4217,15 @@ object rider : gui.window {
 	}
 
 	void moved {
+		// a name being changed: chosen as the mouse is dragged across it
+		bool Chose = (Renaming >= 0 && RenameBox.drag((double)C.mouse_x)) || (Choosing && Saving && NameBox.drag((double)C.mouse_x))
+		if DrivesOpen && LoginField >= 0 {
+			Chose = Chose || (LoginField == 0 && AddressBox.drag((double)C.mouse_x)) || (LoginField == 1 && UserBox.drag((double)C.mouse_x)) || (LoginField == 2 && PassBox.drag((double)C.mouse_x))
+		}
+		if Chose {
+			C.redraw
+			return
+		}
 		// the menu: the line under the mouse lit, as the keys light it
 		if MenuOpen {
 			int Over = zone_at((double)C.mouse_x, (double)C.mouse_y)
@@ -4432,10 +4350,16 @@ object rider : gui.window {
 			}
 			return
 		}
+		// saving: the caret put where the name's clicked (a double click, all of it)
+		if Choosing && Saving && !DrivesOpen && NameBox.press((double)C.mouse_x, (double)C.mouse_y, C.clicks) {
+			return
+		}
 		// a name being changed: given, unless its own box was clicked
 		if Renaming >= 0 {
 			bool Own = Z >= 0 && Zones[Z].Kind == ITEM && Zones[Z].Index == Renaming
 			if Own {
+				// (the caret where it's clicked; a double click, all of it)
+				RenameBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
 				return
 			}
 			if !finish_rename {
@@ -4465,8 +4389,14 @@ object rider : gui.window {
 		}
 		if Kind == ADDRESS {
 			LoginField = 0
+			AddressBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
 		} else if Kind == LOGIN_FIELD {
 			LoginField = Index
+			if Index == 1 {
+				UserBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
+			} else {
+				PassBox.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
+			}
 		} else if DrivesOpen && (Kind == POPUP || Kind == DRIVE) {
 			LoginField = Phone ? -1 : LoginField
 		}
@@ -4613,27 +4543,10 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
-		if Choosing && Saving && !DrivesOpen && (is_letter(K) || K == " " || K == "backspace") {
-			// (saving: what's typed is its name, not a search; the first
-			// takes the place of the suggested name, all but its extension)
-			if NameFresh {
-				NameFresh = false
-				str Stem = name_stem SaveName
-				str Rest = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
-				SaveName = K == "backspace" ? Rest : K + Rest
-				NameAt = K == "backspace" ? 0 : K.length
-			} else {
-				long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
-				str Before = At > 0 ? SaveName[0 to At - 1] : ""
-				str After = At < SaveName.length ? SaveName[At to SaveName.length - 1] : ""
-				if K == "backspace" {
-					Before = without_last Before
-				} else {
-					Before += K
-				}
-				SaveName = Before + After
-				NameAt = Before.length
-			}
+		if Choosing && Saving && !DrivesOpen && (is_letter(K) || K == " " || K == "backspace" || K == "delete" || K == "ctrl+backspace") {
+			// (saving: what's typed is its name, not a search, in place of
+			// what's chosen: as suggested, all before its extension)
+			NameBox.key K
 			Sure = false
 			Note = ""
 			C.redraw
@@ -4643,28 +4556,10 @@ object rider : gui.window {
 			close
 			return
 		}
-		if Choosing && Saving && !DrivesOpen && (K == "left" || K == "right" || K == "home" || K == "end") && picked_count == 0 {
-			// (the name's caret moved, a letter at a time)
-			long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
-			if NameFresh {
-				At = K == "home" || K == "left" ? 0 : (K == "right" ? name_stem(SaveName).length : SaveName.length)
-				NameFresh = false
-			} else if K == "home" {
-				At = 0
-			} else if K == "end" {
-				At = SaveName.length
-			} else if K == "left" && At > 0 {
-				At--
-				while At > 0 && look.inside_a_letter(SaveName, At) {
-					At--
-				}
-			} else if K == "right" && At < SaveName.length {
-				At++
-				while At < SaveName.length && look.inside_a_letter(SaveName, At) {
-					At++
-				}
-			}
-			NameAt = At
+		bool Moving = K == "left" || K == "right" || K == "home" || K == "end" || K == "shift+left" || K == "shift+right" || K == "shift+home" || K == "shift+end"
+		if Choosing && Saving && !DrivesOpen && Moving && picked_count == 0 {
+			// (the name's caret moved; with Shift, choosing as it goes)
+			NameBox.key K
 			C.redraw
 			return
 		}
@@ -4749,7 +4644,7 @@ object rider : gui.window {
 	void typed_in_drives const str &K {
 		if K == "escape" {
 			DrivesOpen = false
-			LoginPassword = ""
+			PassBox.set ""
 			return
 		}
 		// (an address typed with the drives shown: one to add, begun)
@@ -4772,22 +4667,12 @@ object rider : gui.window {
 				return
 			}
 			connect_typed
-		} else if K == "backspace" {
-			if LoginField == 1 {
-				LoginUser = without_last LoginUser
-			} else if LoginField == 2 {
-				LoginPassword = without_last LoginPassword
-			} else {
-				Address = without_last Address
-			}
-		} else if is_letter K {
-			if LoginField == 1 {
-				LoginUser = LoginUser + K
-			} else if LoginField == 2 {
-				LoginPassword = LoginPassword + K
-			} else {
-				Address = Address + K
-			}
+		} else if LoginField == 1 {
+			UserBox.key K
+		} else if LoginField == 2 {
+			PassBox.key K
+		} else {
+			AddressBox.key K
 		}
 	}
 
@@ -4904,8 +4789,10 @@ int main int Argc, str Argv[] {
 			R.Saving = true
 		} else if A == "--name" && HasNext {
 			I++
-			R.SaveName = Argv[I].copy
-			R.NameFresh = true
+			str Named = Argv[I].copy
+			R.NameBox.set Named
+			R.NameBox.Anchor = 0
+			R.NameBox.Caret = name_stem(Named).length
 		} else if A == "--title" && HasNext {
 			I++
 			R.ChooseTitle = Argv[I].copy
