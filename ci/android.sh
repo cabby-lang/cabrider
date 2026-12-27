@@ -21,6 +21,10 @@ adb install -r "$APK" || exit 1
 # in Download, to be seen)
 adb shell appops set --uid org.cabby.cabrider MANAGE_EXTERNAL_STORAGE allow || true
 adb shell 'mkdir -p /sdcard/Download && echo hello > /sdcard/Download/cabrider-test.txt'
+# (a picture and a text file at the top, to be shown as they look)
+python3 -c "from PIL import Image; Image.new('RGB', (640, 480), (200, 40, 40)).save('shots/red.png')"
+adb push shots/red.png /sdcard/cabrider-red.png
+adb shell 'printf "Scales\\nArpeggios\\n" > /sdcard/cabrider-notes.txt'
 sleep 15
 START=(-n "$PKG/org.cabby.app.CabbyActivity" -e CABRIDER_TELL 1)
 for try in 1 2; do
@@ -45,7 +49,7 @@ adb logcat -d > shots/android-logcat.txt
 grep -E " cabby |$PKG| F DEBUG" shots/android-logcat.txt | grep -v "glBind\|uiautomator" | tail -40
 fail=0
 adb shell pidof "$PKG" >/dev/null && echo "ok: CabRider runs" || { echo "MISSING: CabRider isn't running"; fail=1; }
-for want in "here: /storage/emulated/0 [1-9]"; do
+for want in "here: /storage/emulated/0 [1-9]" "thumbnails: [0-9]+ asked, [1-9][0-9]* made"; do
 	if grep -qE " cabby +: $want" shots/android-logcat.txt; then
 		echo "ok: $want"
 	else
