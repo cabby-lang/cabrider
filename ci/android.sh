@@ -41,6 +41,17 @@ for try in 1 2; do
 	adb logcat -d -b crash | tail -40
 	adb shell am force-stop "$PKG"
 done
+# (down to the files, past the folders: the picture's thumbnail, red, drawn?)
+adb shell input swipe 540 1900 540 500 300
+sleep 4
+adb exec-out screencap -p > shots/android-files.png
+python3 - <<'PY'
+from PIL import Image
+im = Image.open("shots/android-files.png").convert("RGB")
+red = sum(1 for p in im.getdata() if p[0] > 170 and p[1] < 80 and p[2] < 80)
+print("red pixels (the picture's thumbnail):", red)
+open("shots/red-pixels.txt", "w").write(str(red))
+PY
 adb exec-out screencap -p > shots/android-phone.png
 adb exec-out screencap -p > shots/android.png
 echo "--- CabRider on the screen"
@@ -56,4 +67,6 @@ for want in "here: /storage/emulated/0 [1-9]" "thumbnails: [0-9]+ asked, [1-9][0
 		echo "MISSING: $want"; fail=1
 	fi
 done
+RED=$(cat shots/red-pixels.txt 2>/dev/null || echo 0)
+if [ "${RED:-0}" -gt 2000 ]; then echo "ok: the picture's thumbnail drawn ($RED red pixels)"; else echo "MISSING: the picture's thumbnail drawn ($RED red pixels)"; fail=1; fi
 exit $fail
