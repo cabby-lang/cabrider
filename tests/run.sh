@@ -256,6 +256,17 @@ CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PH CABRIDER_START=$PH CABRIDER_TELL=1 \
 grep -q "^here: $PH/Pictures" "$WORK/log" || fail "on a phone: back up out of Music, Pictures tapped: opened, not picked ($(cat "$WORK/log"))"
 ok "on a phone: back up out of a folder, it's lit softly, and the next tap opens"
 
+# on a phone, a file tapped: opened, and not left picked (no bar for what's
+# picked), so the next tap opens too (notes.txt tapped, then Music: opened)
+PT=$WORK/phone-tap-file
+mkdir -p "$PT/Music" "$PT/Pictures"
+printf 'Notes\n' >"$PT/notes.txt"
+CABRIDER_PHONE=1 CABRIDER_PHONE_ROOT=$PT CABRIDER_START=$PT CABRIDER_TELL=1 CABBY_OPENER=true \
+	CABBY_GUI_SCRIPT="wait 100; press 1 339 130; wait 50; $(shot phone-file-opened) press 1 137 130; wait 50; close" \
+	"$RIDER" >"$WORK/log" 2>&1 || fail "the window, on a phone, a file tapped"
+grep -q "^here: $PT/Music" "$WORK/log" || fail "on a phone: notes.txt tapped (opened), then Music tapped: opened, not picked ($(cat "$WORK/log"))"
+ok "on a phone: a file tapped opens, and isn't left picked"
+
 # on a phone, a photo shared to it from another app (Android's Share copies
 # it into its cache, and gives it as an argument): held, Save here in
 # Pictures puts it there

@@ -4430,8 +4430,15 @@ object rider : gui.window {
 				Picked[I] = !Picked[I]
 				Cursor = I
 			} else {
+				// (opened, not picked: the bar for what's picked comes only
+				// with a long press)
+				Cursor = I
+				str Was = Here.copy
 				pick_only I
 				open_picked
+				if Here == Was && !Choosing {
+					pick_none
+				}
 			}
 			Sure = false
 			return
