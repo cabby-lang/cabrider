@@ -21,6 +21,13 @@ adb install -r "$APK" || exit 1
 # in Download, to be seen)
 adb shell appops set --uid org.cabby.cabrider MANAGE_EXTERNAL_STORAGE allow || true
 adb shell 'mkdir -p /sdcard/Download && echo hello > /sdcard/Download/cabrider-test.txt'
+# (a picture and a text file at the top, to be shown as they look)
+python3 -c "from PIL import Image; Image.new('RGB', (640, 480), (200, 40, 40)).save('shots/red.png')"
+adb push shots/red.png /sdcard/cabrider-red.png
+# (and a camera's photo: a big JPEG, 4000 by 3000)
+python3 -c "from PIL import Image; Image.new('RGB', (4000, 3000), (40, 160, 60)).save('shots/photo.jpg', quality=90)"
+adb push shots/photo.jpg /sdcard/cabrider-photo.jpg
+adb shell 'printf "Scales\\nArpeggios\\n" > /sdcard/cabrider-notes.txt'
 sleep 15
 START=(-n "$PKG/org.cabby.app.CabbyActivity" -e CABRIDER_TELL 1)
 for try in 1 2; do
@@ -37,6 +44,17 @@ for try in 1 2; do
 	adb logcat -d -b crash | tail -40
 	adb shell am force-stop "$PKG"
 done
+# (down to the files, past the folders: the picture's thumbnail, red, drawn?)
+adb shell input swipe 540 1900 540 500 300
+sleep 4
+adb exec-out screencap -p > shots/android-files.png
+python3 - <<'PY'
+from PIL import Image
+im = Image.open("shots/android-files.png").convert("RGB")
+red = sum(1 for p in im.getdata() if p[0] > 170 and p[1] < 80 and p[2] < 80)
+print("red pixels (the picture's thumbnail):", red)
+open("shots/red-pixels.txt", "w").write(str(red))
+PY
 adb exec-out screencap -p > shots/android-phone.png
 adb exec-out screencap -p > shots/android.png
 echo "--- CabRider on the screen"
@@ -45,11 +63,13 @@ adb logcat -d > shots/android-logcat.txt
 grep -E " cabby |$PKG| F DEBUG" shots/android-logcat.txt | grep -v "glBind\|uiautomator" | tail -40
 fail=0
 adb shell pidof "$PKG" >/dev/null && echo "ok: CabRider runs" || { echo "MISSING: CabRider isn't running"; fail=1; }
-for want in "here: /storage/emulated/0 [1-9]"; do
+for want in "here: /storage/emulated/0 [1-9]" "thumbnails: 3 asked, 3 made"; do
 	if grep -qE " cabby +: $want" shots/android-logcat.txt; then
 		echo "ok: $want"
 	else
 		echo "MISSING: $want"; fail=1
 	fi
 done
+RED=$(cat shots/red-pixels.txt 2>/dev/null || echo 0)
+if [ "${RED:-0}" -gt 2000 ]; then echo "ok: the picture's thumbnail drawn ($RED red pixels)"; else echo "MISSING: the picture's thumbnail drawn ($RED red pixels)"; fail=1; fi
 exit $fail

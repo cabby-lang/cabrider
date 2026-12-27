@@ -2673,6 +2673,16 @@ object rider : gui.window {
 				ThumbWidths[Key] = i < Maker.Widths.length ? Maker.Widths[i] : 0
 				ThumbHeights[Key] = i < Maker.Heights.length ? Maker.Heights[i] : 0
 			}
+			// (how it went, for a phone's tests: CABRIDER_TELL)
+			if shell.has "CABRIDER_TELL" {
+				int Good = 0
+				for F in Maker.Made {
+					if F.length > 0 {
+						Good++
+					}
+				}
+				println "thumbnails:", ThumbPaths.length, "asked,", Good, "made"
+			}
 			C.redraw
 		}
 		if ThumbWanted.length == 0 {
