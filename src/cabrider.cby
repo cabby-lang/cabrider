@@ -283,6 +283,7 @@ object rider : gui.window {
 	bool ChooseFolder      // --folder: a folder, not a file
 	bool Saving            // --save: where to save, and its name
 	str SaveName           // --name: the name to save as, typed over
+	double NameShift       // (a long name: how far it's moved left in its box)
 	bool NameFresh         // (saving) the name as it was suggested: what's typed first takes the place of all before its extension
 	long NameAt = -1       // (saving) where in the name what's typed goes (-1: its end)
 	str ChooseTitle        // --title: what the program asked
@@ -2367,7 +2368,17 @@ object rider : gui.window {
 	}
 
 	double files_height {
-		return (double)C.height - (double)(TOP + look.gap_px)
+		return (double)C.height - (double)(TOP + look.gap_px) - foot_room
+	}
+
+	// choosing where to save: the bar along the window's foot, with the
+	// name to save as in a long box (and the room the cards leave it)
+	double save_bar_height {
+		return (double)C.width < 600.0 ? 132.0 : 60.0
+	}
+
+	double foot_room {
+		return saving_name ? save_bar_height + (double)look.gap_px : 0.0
 	}
 
 	int columns {
@@ -2934,7 +2945,7 @@ object rider : gui.window {
 
 	void draw_places {
 		double Y0 = (double)(TOP + look.gap_px)
-		double H = (double)C.height - Y0
+		double H = (double)C.height - Y0 - foot_room
 		str CardEdge = edge
 		look.card_edged C, 0.0, Y0, (double)SIDE, H, CardEdge
 		int In = place_here
@@ -3284,7 +3295,7 @@ object rider : gui.window {
 	void draw_preview {
 		double X0 = (double)C.width - (double)PREVIEW
 		double Y0 = (double)(TOP + look.gap_px)
-		double H = (double)C.height - Y0
+		double H = (double)C.height - Y0 - foot_room
 		str CardEdge = edge
 		look.card_edged C, X0, Y0, (double)PREVIEW, H, CardEdge
 		double X = X0 + 16.0
@@ -3565,7 +3576,7 @@ object rider : gui.window {
 		list str Words
 		list str Actions
 		status_words Says, More, Words, Actions
-		if Says.length == 0 {
+		if Says.length == 0 || saving_name {
 			return 0.0
 		}
 		double H = 16.0 + (double)STATUS_ROW
@@ -3700,6 +3711,10 @@ object rider : gui.window {
 			draw_picking
 			return
 		}
+		if saving_name {
+			draw_save_bar
+			return
+		}
 		str Says = ""
 		str More = ""
 		list str Words
@@ -3796,6 +3811,106 @@ object rider : gui.window {
 				Fill = DANGER.copy
 				Ink = ON_ACCENT.copy
 			} else if !First && lit(BUTTON, (int)i) {
+				Fill = TRACK.copy
+			}
+			look.button C, Bx, By, Bw, Words[i], Fill, Ink
+			add_zone Bx, By, Bw, 32.0, BUTTON, (int)i, Actions[i]
+			Bx += Bw + 8.0
+		}
+	}
+
+	// choosing where to save: a bar along the window's foot, "Save as", the
+	// name in a long box (its end, and the caret, always showing), and the
+	// buttons; a narrow window's buttons under the box
+	void draw_save_bar {
+		str Says = ""
+		str More = ""
+		list str Words
+		list str Actions
+		status_words Says, More, Words, Actions
+		double H = save_bar_height
+		bool Narrow = (double)C.width < 600.0
+		double X0 = 0.0
+		double W = (double)C.width
+		double Y0 = (double)C.height - H
+		str Edge = edge
+		look.card_edged C, X0, Y0, W, H, Edge
+		// the buttons' widths, at the right
+		double Bws = 0.0
+		for Wd in Words {
+			C.set_font bold(13)
+			Bws += C.text_width(Wd) + 24.0 + 8.0
+		}
+		C.set_font bold(13)
+		C.set_color TEXT
+		C.write X0 + 16.0, Y0 + (Narrow ? 12.0 : 20.0), "Save as"
+		double Bx0 = X0 + 16.0 + C.text_width("Save as") + 14.0
+		double Fx = Narrow ? X0 + 16.0 : Bx0
+		double Fy = Narrow ? Y0 + 34.0 : Y0 + 12.0
+		double Fw = Narrow ? W - 32.0 : W - Bx0 - Bws - 16.0
+		double Fh = 36.0
+		// what it says (a file of that name is there...), beside "Save as"
+		if More.length > 0 && Note.length > 0 {
+			C.set_font sans(12)
+			C.set_color Sure ? DANGER.copy : SUBTEXT.copy
+			if Narrow {
+				C.write Bx0, Y0 + 13.0, look.fitted(C, More, W - Bx0 - 16.0)
+			}
+		}
+		C.set_color CARD
+		C.fill_round_rectangle Fx, Fy, Fw, Fh, look.control_radius
+		C.set_color ACCENT
+		C.set_line_width 1.5
+		C.round_rectangle Fx, Fy, Fw, Fh, look.control_radius
+		C.set_line_width 1.0
+		C.set_font sans(14)
+		double Room = Fw - 24.0
+		long At = NameAt < 0 || NameAt > SaveName.length ? SaveName.length : NameAt
+		str Before = At > 0 ? SaveName[0 to At - 1] : ""
+		double Cx = C.text_width Before
+		// (a long name: moved left so the caret, at its end, shows)
+		if Cx - NameShift > Room {
+			NameShift = Cx - Room
+		} else if Cx < NameShift {
+			NameShift = Cx
+		}
+		NameShift = NameShift < 0.0 ? 0.0 : NameShift
+		double Tx = Fx + 12.0 - NameShift
+		double Ty = Fy + (Fh - 14.0 * 1.25) / 2.0
+		C.clip Fx + 4.0, Fy + 2.0, Fw - 8.0, Fh - 4.0
+		if NameFresh {
+			// (what typing takes the place of, picked: all before the extension)
+			str Stem = name_stem SaveName
+			double Sw = C.text_width Stem
+			C.set_color ACCENT
+			C.fill_round_rectangle Tx - 2.0, Ty - 1.0, Sw + 4.0, 20.0, 3.0
+			C.set_color ON_ACCENT
+			C.write Tx, Ty, Stem
+			C.set_color TEXT
+			str After = Stem.length < SaveName.length ? SaveName[Stem.length to SaveName.length - 1] : ""
+			C.write Tx + Sw, Ty, After
+		} else {
+			C.set_color TEXT
+			C.write Tx, Ty, SaveName
+			C.fill_rectangle Tx + Cx, Ty - 1.0, 1.5, 20.0
+		}
+		C.unclip
+		// a note (a file of that name is there), under the box on a wide window
+		if More.length > 0 && Note.length > 0 && !Narrow {
+			C.set_font sans(11)
+			C.set_color Sure ? DANGER.copy : SUBTEXT.copy
+			C.write Fx + 4.0, Fy + Fh + 1.0, look.fitted(C, More, Fw)
+		}
+		// the buttons (the first, in bold, is what Enter does)
+		double Bx = Narrow ? W - 16.0 - Bws + 8.0 : Fx + Fw + 16.0
+		double By = Narrow ? Fy + Fh + 12.0 : Y0 + 14.0
+		for i in Words.length {
+			bool First = i == 0
+			C.set_font First ? bold(13) : sans(13)
+			double Bw = C.text_width(Words[i]) + 24.0
+			str Fill = First ? ACCENT.copy : BORDER.copy
+			str Ink = First ? ON_ACCENT.copy : TEXT.copy
+			if !First && lit(BUTTON, (int)i) {
 				Fill = TRACK.copy
 			}
 			look.button C, Bx, By, Bw, Words[i], Fill, Ink
