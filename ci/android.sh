@@ -24,6 +24,9 @@ adb shell 'mkdir -p /sdcard/Download && echo hello > /sdcard/Download/cabrider-t
 # (a picture and a text file at the top, to be shown as they look)
 python3 -c "from PIL import Image; Image.new('RGB', (640, 480), (200, 40, 40)).save('shots/red.png')"
 adb push shots/red.png /sdcard/cabrider-red.png
+# (and a camera's photo: a big JPEG, 4000 by 3000)
+python3 -c "from PIL import Image; Image.new('RGB', (4000, 3000), (40, 160, 60)).save('shots/photo.jpg', quality=90)"
+adb push shots/photo.jpg /sdcard/cabrider-photo.jpg
 adb shell 'printf "Scales\\nArpeggios\\n" > /sdcard/cabrider-notes.txt'
 sleep 15
 START=(-n "$PKG/org.cabby.app.CabbyActivity" -e CABRIDER_TELL 1)
@@ -60,7 +63,7 @@ adb logcat -d > shots/android-logcat.txt
 grep -E " cabby |$PKG| F DEBUG" shots/android-logcat.txt | grep -v "glBind\|uiautomator" | tail -40
 fail=0
 adb shell pidof "$PKG" >/dev/null && echo "ok: CabRider runs" || { echo "MISSING: CabRider isn't running"; fail=1; }
-for want in "here: /storage/emulated/0 [1-9]" "thumbnails: [0-9]+ asked, [1-9][0-9]* made"; do
+for want in "here: /storage/emulated/0 [1-9]" "thumbnails: 3 asked, 3 made"; do
 	if grep -qE " cabby +: $want" shots/android-logcat.txt; then
 		echo "ok: $want"
 	else
