@@ -19,7 +19,6 @@ use local remote
 
 const int THUMB = 256        // a thumbnail's longer side, in pixels (crisp on a high-density screen, at 2.5 times)
 const long BIGGEST = 80000000 // bytes: a bigger picture's left as its icon (reading it would take too long)
-const int NEAR_PHOTOS = 100     // a network drive's photo opened: those beside it fetched too, behind it, for a viewer to go through
 const long FARTHEST = 25000000 // bytes: on a network drive, a bigger file's left as its icon (it'd all have to come over the network)
 
 // what kind of thumbnail a file gets: "picture", "pdf", "office", "text",

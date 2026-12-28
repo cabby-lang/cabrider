@@ -12,7 +12,7 @@
 #   make installer-apk  cabinstall.apk, CabInstall: installs an .apk tapped
 #                   in CabRider (which may not itself: Play Protect blocks it)
 #
-# Needs Cabby 1.125.0 or newer (an .apk handed to CabInstall, and --app-installer for it; look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
+# Needs Cabby 1.126.0 or newer (a network drive's photos to a viewer on demand; an .apk handed to CabInstall, and --app-installer for it; look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
