@@ -1,0 +1,313 @@
+// cabinstall.cby -- CabInstall: installs an app's file (an .apk) on a
+// phone, for CabRider.
+//
+// CabRider may not install apps itself: Play Protect blocks an app from
+// outside the Play Store that sees every file and may install apps. So
+// this one does that, and nothing else: it's handed one .apk (an .apk
+// tapped in CabRider, or opened with it from another app), and it has no
+// network, so it can't fetch an app of its own accord. It says what the
+// app is, and whether it's new, an update, older than the one on the
+// phone, or signed by someone else (which Android won't put over it); and
+// Install hands it to Android's own installer, which asks too.
+//
+//	Enter           Install
+//	Escape          closed (a phone's Back)
+//
+// For its tests, CABINSTALL_FAKE gives what the .apk is, as
+// desktop.read_package's fields with tabs between them, on a computer
+// (where there's none to read), and CABINSTALL_TELL prints what it does.
+
+use gui
+use desktop
+use shell
+use look
+
+const double SIDE = 22.0
+const double BUTTON_H = 68.0     // a finger's, and more
+const str BOX_GLYPH = "M21 8l-9-5-9 5 9 5 9-5z M3 8v8l9 5 9-5V8 M12 13v8"
+
+struct zone {
+	double X
+	double Y
+	double W
+	double H
+	str Does
+}
+
+object installer : gui.window {
+	gui.canvas C
+	str Path                     // the .apk ("": none was handed over)
+	desktop.package_file App
+	bool Handed                  // handed to Android's installer
+	bool Tells
+	list zone Zones
+
+	void build {
+		set_title "CabInstall"
+		set_size 420, 760
+		set_margin 0
+		Tells = shell.has "CABINSTALL_TELL"
+		C = add_canvas 0, 0
+		C.on_draw draw
+		C.on_click clicked
+		on_key keyed
+		on_focus focused
+		read
+		tell "app " + (App.Id.length > 0 ? App.Name + " " + App.Id + " " + App.Version + " " + state : "none")
+	}
+
+	void tell const str &Words {
+		if Tells {
+			println Words
+		}
+	}
+
+	// what the .apk is (and, after Android's installer, what's on the phone)
+	void read {
+		if shell.has "CABINSTALL_FAKE" {
+			list str F = shell.get("CABINSTALL_FAKE").split "\t"
+			if F.length >= 8 {
+				App.Name = F[0].copy
+				App.Id = F[1].copy
+				App.Version = F[2].copy
+				App.Number = F[3].to_long
+				App.Icon = F[4].copy
+				App.InstalledVersion = F[5].copy
+				App.Installed = F[6].length > 0
+				App.InstalledNumber = F[6].length > 0 ? F[6].to_long : 0
+				App.SameSigner = F[7] == "1" ? "yes" : (F[7] == "0" ? "no" : "")
+			}
+			return
+		}
+		if Path.length > 0 {
+			App = desktop.read_package Path
+		}
+	}
+
+	// back from Android's installer (or from uninstalling the old one):
+	// what's on the phone now
+	void focused {
+		if has_focus && App.Id.length > 0 {
+			read
+			tell "now " + state
+			C.redraw
+		}
+	}
+
+	// "new", "update", "same", "older", "other signer", "installed" (handed
+	// over, and now on the phone)
+	str state {
+		if !App.Installed {
+			return "new"
+		}
+		if App.SameSigner == "no" {
+			return "other signer"
+		}
+		if Handed && App.InstalledNumber == App.Number {
+			return "installed"
+		}
+		if App.Number > App.InstalledNumber {
+			return "update"
+		}
+		return App.Number == App.InstalledNumber ? "same" : "older"
+	}
+
+	// ---- drawing
+
+	void zone_add double X, double Y, double W, double H, const str &Does {
+		zone Z
+		Z.X = X
+		Z.Y = Y
+		Z.W = W
+		Z.H = H
+		Z.Does = Does.copy
+		Zones.add Z
+	}
+
+	void button double X, double Y, double W, const str &Words, bool Main, const str &Does {
+		C.set_color Main ? ACCENT : CARD
+		C.fill_round_rectangle X, Y, W, BUTTON_H, BUTTON_H / 2.0
+		if !Main {
+			C.set_color BORDER
+			C.set_line_width 1.5
+			C.round_rectangle X, Y, W, BUTTON_H, BUTTON_H / 2.0
+		}
+		C.set_font "Sans Bold 22"
+		C.set_color Main ? ON_ACCENT : TEXT
+		C.write X + (W - C.text_width(Words)) / 2.0, Y + (BUTTON_H - 26.0) / 2.0, Words
+		zone_add X, Y, W, BUTTON_H, Does
+	}
+
+	// words over lines W wide, from X, Y: how far down they went
+	double para double X, double Y, double W, const str &Words, double Line {
+		str Now = ""
+		double At = Y
+		for Word in Words.split " " {
+			str Try = Now.length == 0 ? Word.copy : Now + " " + Word
+			if C.text_width(Try) > W && Now.length > 0 {
+				C.write X, At, Now
+				At += Line
+				Now = Word.copy
+			} else {
+				Now = Try.copy
+			}
+		}
+		if Now.length > 0 {
+			C.write X, At, Now
+			At += Line
+		}
+		return At
+	}
+
+	void draw {
+		Zones.clear
+		double W = (double)C.width
+		double H = (double)C.height
+		C.fill_with DESKTOP
+		C.set_font "Sans Bold 20"
+		C.set_color SUBTEXT
+		C.write SIDE, 26.0, "CabInstall"
+		double Cw = W - SIDE * 2.0
+		if App.Id.length == 0 {
+			C.set_color SUBTEXT
+			C.set_line_width 2.5
+			C.path W / 2.0 - 48.0, 150.0, 4.0, BOX_GLYPH
+			C.set_font "Sans Bold 26"
+			C.set_color TEXT
+			str Head = Path.length > 0 ? "That isn't an app" : "Nothing to install"
+			C.write (W - C.text_width(Head)) / 2.0, 270.0, Head
+			C.set_font "Sans 19"
+			C.set_color SUBTEXT
+			str Says = Path.length > 0 ? "The file couldn't be read as an Android app (an .apk). It may be damaged, or only partly copied." : "Tap an app's file (an .apk) in CabRider, and it comes here to be installed."
+			para SIDE + 10.0, 320.0, Cw - 20.0, Says, 28.0
+			button SIDE, H - BUTTON_H - 30.0, Cw, "Close", false, "close"
+			return
+		}
+		// the app: its icon, name, version, and what it is
+		double Y = 76.0
+		C.set_color CARD
+		C.fill_round_rectangle SIDE, Y, Cw, 250.0, 26.0
+		if App.Icon.length > 0 {
+			C.image_fitted W / 2.0 - 48.0, Y + 24.0, 96.0, 96.0, App.Icon
+		} else {
+			C.set_color SUBTEXT
+			C.set_line_width 2.5
+			C.path W / 2.0 - 40.0, Y + 28.0, 3.4, BOX_GLYPH
+		}
+		C.set_font "Sans Bold 28"
+		C.set_color TEXT
+		C.write (W - C.text_width(App.Name)) / 2.0, Y + 134.0, App.Name
+		C.set_font "Sans 19"
+		C.set_color SUBTEXT
+		str V = "Version " + App.Version
+		C.write (W - C.text_width(V)) / 2.0, Y + 176.0, V
+		C.set_font "Sans 16"
+		C.write (W - C.text_width(App.Id)) / 2.0, Y + 208.0, App.Id
+		// what installing it would do
+		Y += 274.0
+		str S = state
+		str Head = "A new app"
+		str Says = "It isn't on your phone yet. Android will ask before it's installed."
+		str Ink = ACCENT.copy
+		if S == "update" {
+			Head = "An update"
+			Says = "From " + App.InstalledVersion + ", the one on your phone, to " + App.Version + ". Its settings and files are kept."
+		} else if S == "same" {
+			Head = "The same version"
+			Says = "Your phone has " + App.InstalledVersion + " already. Installing it again puts this copy in its place; its settings and files are kept."
+			Ink = SUBTEXT.copy
+		} else if S == "older" {
+			Head = "Older than yours"
+			Says = "Your phone has " + App.InstalledVersion + ", newer than this. Android won't put an older one over it."
+			Ink = NEEDS_YOU.copy
+		} else if S == "other signer" {
+			Head = "Signed by someone else"
+			Says = "The " + App.Name + " on your phone was signed with another key, so Android won't put this one over it. To install it, uninstall that one first (its settings and files go with it)."
+			Ink = DANGER.copy
+		} else if S == "installed" {
+			Head = "Installed"
+			Says = App.Name + " " + App.Version + " is on your phone."
+			Ink = GOOD.copy
+		}
+		C.set_color Ink
+		C.fill_circle SIDE + 10.0, Y + 15.0, 7.0
+		C.set_font "Sans Bold 22"
+		C.set_color TEXT
+		C.write SIDE + 28.0, Y, Head
+		C.set_font "Sans 19"
+		C.set_color SUBTEXT
+		para SIDE + 28.0, Y + 40.0, Cw - 28.0, Says, 28.0
+		// what can be done
+		double By = H - BUTTON_H - 30.0
+		if S == "installed" {
+			button SIDE, By, Cw, "Done", true, "close"
+		} else if S == "other signer" {
+			button SIDE, By - BUTTON_H - 14.0, Cw, "Uninstall the old one", true, "uninstall"
+			button SIDE, By, Cw, "Cancel", false, "close"
+		} else if S == "older" {
+			button SIDE, By, Cw, "Close", false, "close"
+		} else {
+			button SIDE, By - BUTTON_H - 14.0, Cw, S == "update" ? "Update" : (S == "same" ? "Install again" : "Install"), true, "install"
+			button SIDE, By, Cw, "Cancel", false, "close"
+		}
+	}
+
+	// ---- what's done
+
+	void clicked {
+		double Mx = (double)C.mouse_x
+		double My = (double)C.mouse_y
+		str D = ""
+		for Z in Zones {
+			if Mx >= Z.X && Mx < Z.X + Z.W && My >= Z.Y && My < Z.Y + Z.H {
+				D = Z.Does.copy
+			}
+		}
+		if D.length > 0 {
+			act D
+		}
+	}
+
+	void act const str &What {
+		tell "does " + What
+		if What == "close" {
+			close
+		} else if What == "install" {
+			install
+		} else if What == "uninstall" {
+			desktop.uninstall App.Id
+		}
+	}
+
+	void install {
+		if shell.has "CABINSTALL_FAKE" {
+			Handed = true
+			tell "install " + App.Id
+		} else {
+			Handed = desktop.install Path
+			tell "install " + App.Id + " " + (Handed ? "handed over" : "couldn't be")
+		}
+		C.redraw
+	}
+
+	void keyed {
+		str K = key
+		if K == "escape" {
+			close
+		} else if K == "enter" {
+			str S = state
+			if S == "new" || S == "update" || S == "same" {
+				install
+			}
+		}
+	}
+}
+
+int main int Argc, str Argv[] {
+	installer I
+	if Argc >= 2 {
+		I.Path = Argv[1].copy
+	}
+	I.run
+	return 0
+}

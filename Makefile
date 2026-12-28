@@ -9,8 +9,10 @@
 #   make apk        cabrider.apk, an Android app: the phone's files, and
 #                   network drives reached directly (Cabby's android/README.md
 #                   says what that needs)
+#   make installer-apk  cabinstall.apk, CabInstall: installs an .apk tapped
+#                   in CabRider (which may not itself: Play Protect blocks it)
 #
-# Needs Cabby 1.122.0 or newer (look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
+# Needs Cabby 1.125.0 or newer (an .apk handed to CabInstall, and --app-installer for it; look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
@@ -24,10 +26,17 @@ cabrider: $(SOURCES)
 apk: $(SOURCES)
 	$(CABBY) -c src/cabrider.cby --android --app-name CabRider --app-id org.cabby.cabrider --app-all-files --app-shared "*/*" -o cabrider.apk
 
+# CabInstall: may install an .apk, and nothing else (no network, no files
+# but the one it's handed); its icon, installer/cabinstall.png, beside it
+installer-apk: installer/cabinstall.cby installer/cabinstall.png
+	$(CABBY) -c installer/cabinstall.cby --android --app-name CabInstall --app-id org.cabby.cabinstall --app-installer -o cabinstall.apk
+
 check:
 	$(CABBY) --check src/cabrider.cby
 	$(CABBY) --style src/cabrider.cby
 	$(CABBY) --check tests/parts.cby
+	$(CABBY) --check installer/cabinstall.cby
+	$(CABBY) --style installer/cabinstall.cby
 
 test: cabrider
 	tests/run.sh ./cabrider
