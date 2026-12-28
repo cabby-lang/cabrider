@@ -239,7 +239,17 @@ object thumbnailer : threads.worker {
 			files.delete To
 		}
 		long Done = 0
-		long Got = Shares[S].download_part Within, To, 0, 1048576
+		long Got = Shares[S].download_part Within, To, 0, (Ending == ".jpg" || Ending == ".jpeg") ? 524288 : 1048576
+		// (a photo: its own small picture of itself, in its first half
+		// megabyte (a camera's, a phone's), taken from that, not all of
+		// it fetched over the network for a thumbnail)
+		if Got > 0 && (Ending == ".jpg" || Ending == ".jpeg") {
+			str Small = thumbs.folder + "/fetching-small.jpg"
+			if images.exif_thumbnail(To, Small) && images.file_width(Small) >= 120 {
+				files.delete To
+				return Small
+			}
+		}
 		while Got > 0 {
 			if stopping {
 				return ""
