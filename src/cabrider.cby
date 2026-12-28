@@ -328,6 +328,7 @@ object rider : gui.window {
 	list remote_drive Remotes   // those reached directly, connected (or a server's, to list its shares)
 	remote_copier Copier     // copying to and from them, on a thread of its own
 	bool Copying
+	bool Fetching            // (photos beside one opened, being fetched behind it: left for another)
 	str CopyingName          // (what's being copied now, and how much so far)
 	long CopiedBytes
 	int CopyFailed
@@ -2140,10 +2141,17 @@ object rider : gui.window {
 	// a file of a drive opened: copied down (to CabRider's own folder of
 	// them), then opened as any file is
 	void open_remote const str &Path {
+		// (photos still being fetched behind one opened: left, for this)
+		if Copying && Fetching {
+			Copier.ask_to_stop
+			Copier.wait
+			Copying = false
+		}
 		if Copying {
 			Note = "Still copying: one thing at a time"
 			return
 		}
+		Fetching = false
 		str Folder = directories.save_folder("cabrider") + "/opened"
 		directories.make Folder
 		remote_copier Fresh
@@ -2177,23 +2185,35 @@ object rider : gui.window {
 					At = (int)i
 				}
 			}
+			// (those beside it, the nearest first, up to a hundred: fetched
+			// after it, as it's opened, named in the folder's .coming while
+			// they come, so a viewer has them, each as it's come)
 			int Got = 0
 			int D = 1
-			while At >= 0 && Got < 8 && (At - D >= 0 || At + D < (int)Shown.length) {
+			list str Names
+			while At >= 0 && Got < NEAR_PHOTOS && (At - D >= 0 || At + D < (int)Shown.length) {
 				for Side in 2 {
 					int J = Side == 0 ? At + D : At - D
-					if J < 0 || J >= (int)Shown.length || Got >= 8 || Shown[J].Folder || Shown[J].Size > FARTHEST {
+					if J < 0 || J >= (int)Shown.length || Got >= NEAR_PHOTOS || Shown[J].Folder || Shown[J].Size > FARTHEST {
 						continue
 					}
 					str Other = Shown[J].Path.copy
 					long Big = Shown[J].Size
 					if type_of(Other).starts_with "image/" {
 						str Beside = listing.join Near, listing.name_of(Other)
+						if !(files.exists(Beside) && files.size(Beside) == Big) {
+							Names.add listing.name_of(Other)
+						}
 						fetch_into Other, Beside, Big
 						Got++
 					}
 				}
 				D++
+			}
+			if Names.length > 0 {
+				files.write Near + "/.coming", Names.join("\n") + "\n"
+				Copier.Coming = Near + "/.coming"
+				Fetching = true
 			}
 		} else {
 			Copier.Jobs.add "down\t" + Path + "\t" + To + "\tcopy"
@@ -2238,6 +2258,7 @@ object rider : gui.window {
 
 	void copier_done {
 		Copying = false
+		Fetching = false
 		if CopyFailed == 0 {
 			Note = CopiedBytes > 0 ? "Copied " + listing.size_text(CopiedBytes) : ""
 		}
