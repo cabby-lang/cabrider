@@ -76,6 +76,8 @@ object remote_copier : threads.worker {
 	list str Users
 	list str Passwords
 	str Open           // (a file to open, copied down here first: its local path)
+	bool Opened        // (said, as it came)
+	str Coming         // (a folder's .coming, naming those still to come: taken away at the end)
 	long Bytes
 	list shares.share Shares
 	list str Connected
@@ -93,8 +95,12 @@ object remote_copier : threads.worker {
 			bool Move = Parts[3] == "move"
 			copy_one Parts[0], Parts[1], Parts[2], Move
 		}
-		if Open.length > 0 {
+		if Open.length > 0 && !Opened && files.exists(Open) {
 			tell "opened " + Open
+		}
+		if Coming.length > 0 && files.exists(Coming) {
+			files.delete Coming else {
+			}
 		}
 	}
 
@@ -163,20 +169,44 @@ object remote_copier : threads.worker {
 			return All
 		}
 		tell "file " + listing.name_of(From)
+		// (into a hidden name beside it, then given its own: so it
+		// appears whole, for a viewer going through them as they come)
+		str Part = listing.join listing.parent(To), "." + listing.name_of(To) + ".part"
+		if files.exists Part {
+			files.delete Part else {
+			}
+		}
 		long Done = 0
-		long Got = Shares[S].download_part From, To, 0, 1048576
+		long Got = Shares[S].download_part From, Part, 0, 1048576
 		while Got > 0 {
 			if stopping {
+				files.delete Part else {
+				}
 				return false
 			}
 			Done += Got
 			Bytes += Got
 			tell "bytes " + Bytes.text
-			Got = Shares[S].download_part From, To, Done, 1048576
+			Got = Shares[S].download_part From, Part, Done, 1048576
 		}
 		if Got < 0 {
 			tell "failed " + listing.name_of(From) + ": " + Shares[S].problem
+			files.delete Part else {
+			}
 			return false
+		}
+		if !files.exists Part {
+			files.write Part, ""
+		}
+		if files.exists To {
+			files.delete To else {
+			}
+		}
+		files.rename Part, To
+		// (the one to open, there: opened now, not after the rest)
+		if To == Open {
+			tell "opened " + Open
+			Opened = true
 		}
 		return true
 	}
