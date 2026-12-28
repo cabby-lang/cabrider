@@ -345,6 +345,27 @@ else
 fi
 
 # ---- 3. with Cabpatch
+# CabInstall (installer/): what it's handed, said, and Install pressed;
+# on a computer there's no .apk to read, so CABINSTALL_FAKE says what it is
+INSTALLER="$WORK/cabinstall"
+cabby -c "$HERE/../installer/cabinstall.cby" -o "$INSTALLER" >/dev/null || fail "CabInstall built"
+inst() { Out=$(CABBY_GUI_PHONE=390x844 CABINSTALL_TELL=1 CABINSTALL_FAKE="$1" CABBY_GUI_SCRIPT="wait 100; $2 wait 50; close" "$INSTALLER" /tmp/x.apk 2>&1); }
+inst "CabRider	org.cabby.cabrider	1.4.0	10400				" "key enter;"
+printf '%s' "$Out" | grep -q "app CabRider org.cabby.cabrider 1.4.0 new" || fail "CabInstall: a new app ($Out)"
+printf '%s' "$Out" | grep -q "install org.cabby.cabrider" || fail "CabInstall: Enter installs it ($Out)"
+inst "CabRider	org.cabby.cabrider	1.4.0	10400		1.3.0	10300	1" "press 1 195 697;"
+printf '%s' "$Out" | grep -q "1.4.0 update" || fail "CabInstall: an update ($Out)"
+printf '%s' "$Out" | grep -q "does install" || fail "CabInstall: Update pressed ($Out)"
+inst "CabRider	org.cabby.cabrider	1.4.0	10400		1.3.0	10300	0" "key enter;"
+printf '%s' "$Out" | grep -q "other signer" || fail "CabInstall: signed by someone else ($Out)"
+printf '%s' "$Out" | grep -q "^install" && fail "CabInstall: one signed by someone else isn't installed ($Out)"
+inst "CabRider	org.cabby.cabrider	1.2.0	10200		1.3.0	10300	1" "key enter;"
+printf '%s' "$Out" | grep -q "1.2.0 older" || fail "CabInstall: an older one ($Out)"
+printf '%s' "$Out" | grep -q "^install" && fail "CabInstall: an older one isn't installed ($Out)"
+Out=$(CABBY_GUI_PHONE=390x844 CABINSTALL_TELL=1 CABBY_GUI_SCRIPT="wait 100; close" "$INSTALLER" 2>&1)
+printf '%s' "$Out" | grep -q "app none" || fail "CabInstall: nothing handed to it ($Out)"
+ok "CabInstall: a new app, an update, one signed by someone else, an older one, and none"
+
 if ! command -v cabpatch >/dev/null; then
 	echo "(no cabpatch: not run in it)"
 	echo "all passed"
