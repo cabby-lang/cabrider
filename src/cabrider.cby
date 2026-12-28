@@ -2284,6 +2284,25 @@ object rider : gui.window {
 
 	void tick {
 		Ticks++
+		// (shared to it from another app while it's open, on a phone: held,
+		// to be saved where it's told, as when it starts with them;
+		// without asking, Android started it again with them, which a
+		// phone may not allow an app behind another, so it never came)
+		if Phone && Ticks % 6 == 0 {
+			str Got = desktop.next_opened
+			while Got.length > 0 {
+				if Got.contains "/cache/opened/" {
+					if !FromShare {
+						Held.clear
+					}
+					Held.add Got.copy
+					Moving = true
+					FromShare = true
+					C.redraw
+				}
+				Got = desktop.next_opened
+			}
+		}
 		// (a phone's keyboard: up while something's typed into)
 		if Phone {
 			bool Want = (DrivesOpen && LoginField >= 0) || Renaming >= 0 || SearchTapped || (Choosing && Saving)
