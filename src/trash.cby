@@ -163,6 +163,17 @@ bool trash.delete_for_good const str &Path {
 	return shell.program_status(Command) == 0
 }
 
+// everything in the trash deleted for good; how many couldn't be
+int trash.empty {
+	int Failed = 0
+	for Name in directories.list trash.files {
+		if !trash.delete_for_good(listing.join(trash.files, Name)) {
+			Failed++
+		}
+	}
+	return Failed
+}
+
 // moves a file or a folder (across disks too); whether it went
 bool trash.move_to const str &From, const str &To {
 	list str Command = {"mv", "-n", "--", From.copy, To.copy}

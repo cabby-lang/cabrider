@@ -220,6 +220,15 @@ run_in "$B" "press 1 200 400; drag 1 300 200; drag 1 400 100; $(shot box) releas
 [ -f "$TRASH/a.txt" ] && [ -f "$TRASH/b.txt" ] && [ -f "$B/c.txt" ] && [ -f "$B/d.txt" ] || fail "a box over a.txt and b.txt: both picked, and to the trash ($(ls "$B"))"
 ok "a box dragged out over the files picks what it touches"
 
+# the trash's own folder: Empty the trash, at its foot; asked once more,
+# then all of it gone for good
+mkdir -p "$TRASH"
+echo x >"$TRASH/x.txt"
+run_in "$TRASH" "press 1 850 639; wait 50; $(shot empty-sure) press 1 850 639; wait 50; $(shot emptied)"
+[ -z "$(ls -A "$TRASH")" ] || fail "Empty the trash, Really: none left ($(ls "$TRASH"))"
+run_in "$B" "wait 50"
+ok "the trash emptied (asked once more)"
+
 # Open with: the program that opens its kind (the first that says it opens
 # text/plain, as none's chosen: Another Editor), Another program… for those
 # that say they do, the one chosen kept for that kind, and Enter's

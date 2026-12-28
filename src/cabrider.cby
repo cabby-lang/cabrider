@@ -845,6 +845,26 @@ object rider : gui.window {
 		after_change
 	}
 
+	// the trash emptied: everything in it deleted for good (asked once more)
+	void empty_trash {
+		if !Sure {
+			Sure = true
+			return
+		}
+		Sure = false
+		int Failed = trash.empty
+		Note = Failed > 0 ? "Couldn't delete " + counted(Failed, "thing") : "The trash is empty"
+		if shell.has "CABRIDER_TELL" {
+			println "emptied the trash:", Failed, "failed"
+		}
+		after_change
+	}
+
+	// in the trash's own folder, with things in it: Empty the trash offered
+	bool can_empty_trash {
+		return !searching && Here == trash.files && Shown.length > 0 && !Choosing && Held.length == 0
+	}
+
 	// what's shown, after things moved: the search again, or the folder
 	void after_change {
 		if searching {
@@ -946,6 +966,8 @@ object rider : gui.window {
 			restore_picked
 		} else if Action == "for good" {
 			delete_for_good
+		} else if Action == "empty trash" {
+			empty_trash
 		} else if Action == "trash" {
 			delete_picked
 		} else if Action == "paste into" {
@@ -1042,6 +1064,9 @@ object rider : gui.window {
 			menu_add "Paste", "paste", "Ctrl+V", Held.length > 0 && !searching && !InTrash, false
 			menu_add "New folder", "new folder", "Ctrl+Shift+N", !searching && !InTrash, false
 			menu_add "Select all", "all", "Ctrl+A", Shown.length > 0, false
+			if can_empty_trash {
+				menu_add "Empty the trash", "empty trash", "", true, false
+			}
 			menu_line
 			menu_add "Show hidden files", "hidden", "Ctrl+H", true, Hidden
 			menu_add "Files shown as they look", "thumbnails", "", true, Thumbnails
@@ -3623,6 +3648,11 @@ object rider : gui.window {
 			if Note.length > 0 {
 				More = Note.copy
 			}
+		} else if can_empty_trash {
+			Says = counted((int)Shown.length, "thing") + " in the trash"
+			More = Note.length > 0 ? Note.copy : (Sure ? "They can't be put back after" : "")
+			Words.add Sure ? "Really empty it?" : "Empty the trash"
+			Actions.add "empty trash"
 		} else if Note.length > 0 {
 			Says = Note.copy
 		} else if !searching {
@@ -3803,7 +3833,7 @@ object rider : gui.window {
 			C.fill_round_rectangle X0, Y0, W, H, look.control_radius
 		} else {
 			// (no preview: only what's worth saying, floating over the files)
-			if picked_count == 0 && Held.length == 0 && Note.length == 0 && !Choosing {
+			if picked_count == 0 && Held.length == 0 && Note.length == 0 && !Choosing && !can_empty_trash {
 				return
 			}
 			W = Phone ? (double)C.width - (double)(SIDE + look.gap_px) - 16.0 : 260.0
