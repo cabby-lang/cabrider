@@ -157,6 +157,12 @@ run_in() { CABBY_GUI_SCRIPT="wait 100; $2 close" "$RIDER" "$1" >"$WORK/log" 2>&1
 run_in "$D" "press 1 318 126; key f2; key ctrl+a; key n; key e; key w; key .; key t; key x; key t; $(shot renaming) key enter; wait 50"
 [ -f "$D/new.txt" ] && [ ! -f "$D/a.txt" ] || fail "F2: a.txt renamed new.txt ($(ls "$D"))"
 ok "F2: a name changed, typed in place"
+# (all before its ending chosen as it starts: what's typed takes its place;
+# Shift+Left chooses back a letter, and typing takes its place too)
+run_in "$D" "press 1 481 126; key f2; key b; key c; key shift+left; key d; key enter; wait 50"
+[ -f "$D/bd.txt" ] && [ ! -f "$D/new.txt" ] || fail "F2: all before .txt chosen, typed over; Shift+Left chose a letter ($(ls "$D"))"
+ok "F2: the name's box, as a text box (chosen, typed over, Shift)"
+mv "$D/bd.txt" "$D/new.txt"
 
 run_in "$D" "right 1 318 126; wait 50; $(shot menu) key end; key enter; wait 50"
 [ -f "$TRASH/b.txt" ] && [ ! -f "$D/b.txt" ] || fail "the menu, End, Enter: b.txt to the trash ($(ls "$D"))"
@@ -290,6 +296,8 @@ if [ -n "$SMBD" ] && [ "$(id -u)" = 0 ] && [ "$(cabby "$WORK/can.cby" 2>/dev/nul
 	PORT=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 20000))
 	mkdir -p "$S/share/Albums" "$S/private" "$S/lock" "$S/state" "$S/cache" "$S/run" "$S/log"
 	echo "hello from the nas" >"$S/share/hello.txt"
+	# (a picture: its thumbnail made from a copy fetched over the network)
+	printf 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC' | base64 -d >"$S/share/red.png"
 	head -c 2500000 /dev/urandom >"$S/share/Albums/big.bin"
 	cat >"$S/smb.conf" <<CONF
 [global]
@@ -327,6 +335,8 @@ CONF
 	cmp -s "$PHONE/Albums/big.bin" "$S/share/Albums/big.bin" && [ "$(cat "$PHONE/hello.txt")" = "hello from the nas" ] \
 		|| fail "a network drive's things copied down to the phone: $(ls -R "$PHONE" | head -20) $(cat "$WORK/log")"
 	ok "a network drive reached directly (as on a phone): its things copied down, a folder and all"
+	grep -q "^thumbnails: [0-9]* asked, [1-9]" "$WORK/log" || fail "a network drive's files: thumbnails made, fetched over the network ($(grep thumbnails "$WORK/log"))"
+	ok "a network drive's files: thumbnails made from copies fetched over it"
 	[ "$(cat "$S/share/scales.txt" 2>/dev/null)" = "Scales" ] || fail "the phone's Music copied up to the drive: $(ls "$S/share") $(cat "$WORK/log")"
 	grep -q "^here: $SHARE$" "$WORK/log" || fail "back on the drive: $(cat "$WORK/log")"
 	ok "and the phone's copied up to it"

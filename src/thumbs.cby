@@ -14,9 +14,12 @@ use pdfs
 use archives
 use hashes
 use shell
+use shares
+use local remote
 
 const int THUMB = 256        // a thumbnail's longer side, in pixels (crisp on a high-density screen, at 2.5 times)
 const long BIGGEST = 80000000 // bytes: a bigger picture's left as its icon (reading it would take too long)
+const long FARTHEST = 25000000 // bytes: on a network drive, a bigger file's left as its icon (it'd all have to come over the network)
 
 // what kind of thumbnail a file gets: "picture", "pdf", "office", "text",
 // or "" (its icon)
@@ -53,6 +56,12 @@ str thumbs.folder {
 // A thumbnail made (or found already made): its file, and its size in
 // pixels; "" if the file can't be shown so (it's left as its icon).
 str thumbs.make const str &Path, const str &Kind, long Size, long Changed, int &Width, int &Height {
+	return thumbs.make_from Path, Path, Kind, Size, Changed, Width, Height
+}
+
+// the same, kept for Path but read from Read (a network drive's file,
+// fetched here first)
+str thumbs.make_from const str &Path, const str &Read, const str &Kind, long Size, long Changed, int &Width, int &Height {
 	str Out = thumbs.file_for Path, Size, Changed
 	if files.exists Out {
 		Width = images.file_width Out
@@ -65,7 +74,7 @@ str thumbs.make const str &Path, const str &Kind, long Size, long Changed, int &
 	str Part = Out + ".part"
 	bool Made = false
 	if Kind == "picture" {
-		images.picture P = images.load_near Path, THUMB, THUMB
+		images.picture P = images.load_near Read, THUMB, THUMB
 		if !P.is_empty {
 			if P.width > THUMB || P.height > THUMB {
 				images.picture Small = P.scaled_to_fit THUMB, THUMB
@@ -76,8 +85,8 @@ str thumbs.make const str &Path, const str &Kind, long Size, long Changed, int &
 			Made = true
 		}
 	} else if Kind == "pdf" {
-		if pdfs.can_open Path {
-			pdfs.document D = pdfs.open Path
+		if pdfs.can_open Read {
+			pdfs.document D = pdfs.open Read
 			if D.pages > 0 {
 				images.picture P = D.page_fitted 0, THUMB, THUMB
 				P.save Part
@@ -85,9 +94,9 @@ str thumbs.make const str &Path, const str &Kind, long Size, long Changed, int &
 			}
 		}
 	} else if Kind == "office" {
-		Made = thumbs.from_inside Path, Part
+		Made = thumbs.from_inside Read, Part
 	} else if Kind == "text" {
-		Made = thumbs.text_page Path, Part
+		Made = thumbs.text_page Read, Part
 	}
 	if !Made {
 		return ""
@@ -175,6 +184,71 @@ object thumbnailer : threads.worker {
 	list str Made
 	list int Widths
 	list int Heights
+	list str Roots           // network drives: each one's root, name and password (in step)
+	list str Users
+	list str Passwords
+	list shares.share Shares // (those connected to, by root)
+	list str Connected
+
+	// the share a network path is on, connected (-1: it couldn't be)
+	int share_for const str &Path {
+		str Root = remote.root Path
+		for I in Connected.length {
+			if Connected[I] == Root {
+				return (int)I
+			}
+		}
+		str User = ""
+		str Password = ""
+		for I in Roots.length {
+			if Roots[I] == Root {
+				User = Users[I].copy
+				Password = Passwords[I].copy
+			}
+		}
+		shares.share S = shares.connect Root, User, Password
+		if !S.ok {
+			return -1
+		}
+		Shares.add S
+		Connected.add Root
+		return (int)Connected.length - 1
+	}
+
+	// a network drive's file fetched here, to make its thumbnail from:
+	// where it is ("": it couldn't be, or it's too big to fetch)
+	str fetched const str &Path, long Size {
+		if Size > FARTHEST {
+			return ""
+		}
+		int S = share_for Path
+		if S < 0 {
+			return ""
+		}
+		str Within = remote.within Path
+		str Name = Within.lower
+		long Dot = -1
+		for i in Name.length {
+			if Name[i] == '.' {
+				Dot = (long)i
+			}
+		}
+		str Ending = Dot >= 0 ? Name[Dot to] : ""
+		str To = thumbs.folder + "/fetching" + Ending
+		if files.exists To {
+			files.delete To
+		}
+		long Done = 0
+		long Got = Shares[S].download_part Within, To, 0, 1048576
+		while Got > 0 {
+			if stopping {
+				return ""
+			}
+			Done += Got
+			Got = Shares[S].download_part Within, To, Done, 1048576
+		}
+		return Got < 0 ? "" : To
+	}
 
 	void work {
 		Made.clear
@@ -186,7 +260,28 @@ object thumbnailer : threads.worker {
 			}
 			int W = 0
 			int H = 0
-			str File = thumbs.make Paths[i], Kinds[i], Sizes[i], Changes[i], W, H
+			str File = ""
+			if remote.is Paths[i] {
+				// (a network drive's: made once from a copy fetched here,
+				// then only read, as a computer's are)
+				str Kept = thumbs.file_for Paths[i], Sizes[i], Changes[i]
+				if files.exists Kept {
+					File = thumbs.make Paths[i], Kinds[i], Sizes[i], Changes[i], W, H
+				} else {
+					if !directories.exists(thumbs.folder) {
+						directories.make thumbs.folder
+					}
+					str From = Paths[i].copy
+					long Big = Sizes[i]
+					str Here = fetched From, Big
+					if Here.length > 0 {
+						File = thumbs.make_from Paths[i], Here, Kinds[i], Sizes[i], Changes[i], W, H
+						files.delete Here
+					}
+				}
+			} else {
+				File = thumbs.make Paths[i], Kinds[i], Sizes[i], Changes[i], W, H
+			}
 			Made.add File
 			Widths.add W
 			Heights.add H
