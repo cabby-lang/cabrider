@@ -287,6 +287,12 @@ object installer : gui.window {
 			Handed = desktop.install Path
 			tell "install " + App.Id + " " + (Handed ? "handed over" : "couldn't be")
 		}
+		// (handed to Android's installer, which takes it from here: closed,
+		// not left behind it)
+		if Handed {
+			close
+			return
+		}
 		C.redraw
 	}
 

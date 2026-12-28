@@ -2100,6 +2100,7 @@ object rider : gui.window {
 
 	// copies (or moves) to, from or between drives, on a thread of its own
 	void copy_with_drives const list str &Paths, const str &Folder, bool Copy {
+		stop_fetching
 		if Copying {
 			Note = "Still copying: one thing at a time"
 			return
@@ -2138,20 +2139,25 @@ object rider : gui.window {
 		C.redraw
 	}
 
-	// a file of a drive opened: copied down (to CabRider's own folder of
-	// them), then opened as any file is
-	void open_remote const str &Path {
-		// (photos still being fetched behind one opened: left, for this)
+	// (photos being fetched for a viewer, on demand: left, for a copy or
+	// another photo; the viewer has those it has)
+	void stop_fetching {
 		if Copying && Fetching {
 			Copier.ask_to_stop
 			Copier.wait
 			Copying = false
 		}
+		Fetching = false
+	}
+
+	// a file of a drive opened: copied down (to CabRider's own folder of
+	// them), then opened as any file is
+	void open_remote const str &Path {
+		stop_fetching
 		if Copying {
 			Note = "Still copying: one thing at a time"
 			return
 		}
-		Fetching = false
 		str Folder = directories.save_folder("cabrider") + "/opened"
 		directories.make Folder
 		remote_copier Fresh
@@ -2179,40 +2185,27 @@ object rider : gui.window {
 			directories.make Near
 			To = listing.join Near, listing.name_of(Path)
 			fetch_into Path, To, -1
-			int At = -1
-			for i in Shown.length {
-				if Shown[i].Path == Path {
-					At = (int)i
-				}
-			}
-			// (those beside it, the nearest first, up to a hundred: fetched
-			// after it, as it's opened, named in the folder's .coming while
-			// they come, so a viewer has them, each as it's come)
-			int Got = 0
-			int D = 1
+			// (and the others in its folder, on demand: named in the
+			// folder's .coming, so a viewer lists them all; each fetched as
+			// the viewer wants it (its .wanted: the one it shows and those
+			// round it), and those it's gone past taken away, as on a
+			// computer)
 			list str Names
-			while At >= 0 && Got < NEAR_PHOTOS && (At - D >= 0 || At + D < (int)Shown.length) {
-				for Side in 2 {
-					int J = Side == 0 ? At + D : At - D
-					if J < 0 || J >= (int)Shown.length || Got >= NEAR_PHOTOS || Shown[J].Folder || Shown[J].Size > FARTHEST {
-						continue
-					}
-					str Other = Shown[J].Path.copy
-					long Big = Shown[J].Size
-					if type_of(Other).starts_with "image/" {
-						str Beside = listing.join Near, listing.name_of(Other)
-						if !(files.exists(Beside) && files.size(Beside) == Big) {
-							Names.add listing.name_of(Other)
-						}
-						fetch_into Other, Beside, Big
-						Got++
-					}
+			for i in Shown.length {
+				str P = Shown[i].Path.copy
+				if !Shown[i].Folder && type_of(P).starts_with("image/") {
+					Names.add listing.name_of(P)
 				}
-				D++
 			}
-			if Names.length > 0 {
+			if files.exists Near + "/.wanted" {
+				files.delete Near + "/.wanted" else {
+				}
+			}
+			if Names.length > 1 {
 				files.write Near + "/.coming", Names.join("\n") + "\n"
 				Copier.Coming = Near + "/.coming"
+				Copier.ServeFrom = Up.copy
+				Copier.ServeTo = Near.copy
 				Fetching = true
 			}
 		} else {

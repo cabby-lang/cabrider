@@ -8,6 +8,7 @@ use shares
 use files
 use directories
 use threads
+use time
 use shell
 use local listing
 
@@ -78,6 +79,12 @@ object remote_copier : threads.worker {
 	str Open           // (a file to open, copied down here first: its local path)
 	bool Opened        // (said, as it came)
 	str Coming         // (a folder's .coming, naming those still to come: taken away at the end)
+	// photos fetched on demand: those of ServeFrom (a drive's folder) that
+	// a viewer wants (ServeTo's .wanted: the one it shows and those round
+	// it, nearest first), fetched into ServeTo, those it's gone past taken
+	// away, until it's stopped (another photo opened, or anything copied)
+	str ServeFrom
+	str ServeTo
 	long Bytes
 	list shares.share Shares
 	list str Connected
@@ -98,10 +105,69 @@ object remote_copier : threads.worker {
 		if Open.length > 0 && !Opened && files.exists(Open) {
 			tell "opened " + Open
 		}
+		if ServeTo.length > 0 {
+			serve
+		}
 		if Coming.length > 0 && files.exists(Coming) {
 			files.delete Coming else {
 			}
 		}
+	}
+
+	// the lines of a file ("": none)
+	list str lines_of const str &Path {
+		list str Out
+		if !files.exists(Path) {
+			return Out
+		}
+		for L in files.read(Path).split "\n" {
+			if L.trim.length > 0 {
+				Out.add L.trim
+			}
+		}
+		return Out
+	}
+
+	void serve {
+		list str All = lines_of ServeTo + "/.coming"
+		while !stopping && directories.exists(ServeTo) {
+			list str Want = lines_of ServeTo + "/.wanted"
+			str Next = ""
+			for N in Want {
+				if Next.length == 0 && All.contains(N) && !files.exists(ServeTo + "/" + N) {
+					Next = N.copy
+				}
+			}
+			// (those it's gone past, and the one opened if it's gone past
+			// that too: taken away, once it's said what it wants)
+			if Want.length > 0 {
+				for F in directories.list ServeTo {
+					if !F.starts_with(".") && All.contains(F) && !Want.contains(F) {
+						files.delete ServeTo + "/" + F else {
+						}
+					}
+				}
+			}
+			if Next.length == 0 {
+				time.sleep time.milliseconds(200)
+				continue
+			}
+			if !copy_one_down(ServeFrom + "/" + Next, ServeTo + "/" + Next) {
+				// (it couldn't be: not looked for again)
+				list str Kept
+				for A in All {
+					if A != Next {
+						Kept.add A.copy
+					}
+				}
+				All = Kept
+			}
+		}
+	}
+
+	bool copy_one_down const str &From, const str &To {
+		int S = share_for From
+		return S >= 0 && copy_down(S, remote.within(From), To)
 	}
 
 	// the share a path is on, connected (-1: it couldn't be: told why)
