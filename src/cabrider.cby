@@ -2536,6 +2536,10 @@ object rider : gui.window {
 			Height = F - T
 		}
 		Zones.add zone{.X = X, .Y = Y, .Width = Width, .Height = Height, .Kind = Kind, .Index = Index, .Action = Action.copy}
+		// (lit with the mouse over it, what isn't lit its own way)
+		if Kind == CONNECT || Kind == NETWORK || Kind == MENU_ITEM || Kind == PLAY {
+			C.clickable X, Y, Width, Height
+		}
 	}
 
 	bool lit int Kind, int Index {
