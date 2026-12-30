@@ -418,8 +418,9 @@ object rider : gui.window {
 		Gio.on_line gio_said
 		Gio.on_end gio_done
 		Phone = gui.one_window || shell.has("CABRIDER_PHONE")
-		// (a Mac has no GIO's network drives, gvfs: its own SMB client there too)
-		Direct = Phone || system.kind == "macos" || shell.has("CABRIDER_DIRECT")
+		// (a Mac has no GIO's network drives, gvfs: its own SMB client there
+		// too, unless CABRIDER_GIO says gio: the tests' pretend one)
+		Direct = Phone || (system.kind == "macos" && !shell.has("CABRIDER_GIO")) || shell.has("CABRIDER_DIRECT")
 		// (a finger drawn up the files scrolls them, on a phone: dragging
 		// them about is the mouse's)
 		if Phone {
