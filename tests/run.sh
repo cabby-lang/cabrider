@@ -232,6 +232,8 @@ ok "the trash emptied (asked once more)"
 # Open with: the program that opens its kind (the first that says it opens
 # text/plain, as none's chosen: Another Editor), Another program… for those
 # that say they do, the one chosen kept for that kind, and Enter's
+# (only these programs: not the ones installed here, which would be listed too)
+export CABRIDER_USERS_APPS_ONLY=1
 APPS=$HOME/.local/share/applications
 mkdir -p "$APPS"
 for Id in fakeviewer:Fake\ Viewer another:Another\ Editor; do
@@ -248,6 +250,7 @@ grep -q '^open text/plain fakeviewer.desktop$' "$HOME/.config/cabrider/settings"
 run_in "$B" "press 1 318 126; key enter; pause 500;"
 grep -q "fakeviewer $B/d.txt" "$WORK/opened" || fail "Enter: d.txt opened with the program chosen for its kind ($(cat "$WORK/opened"))"
 ok "Open with: the program for its kind first, Another program… lists those that say they open it, and the one chosen is kept"
+unset CABRIDER_USERS_APPS_ONLY
 
 # ---- on a phone (a pretend one): a tap opens, a long press begins picking
 # and each tap then picks another; the bar's Copy, a folder tapped open,

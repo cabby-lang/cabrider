@@ -24,6 +24,10 @@ list str apps.folders {
 	list str Folders
 	str Data = shell.has("XDG_DATA_HOME") ? shell.get("XDG_DATA_HOME") : directories.home + "/.local/share"
 	Folders.add Data + "/applications"
+	// (the tests': only the user's, not the programs installed here)
+	if shell.has "CABRIDER_USERS_APPS_ONLY" {
+		return Folders
+	}
 	str Dirs = shell.has("XDG_DATA_DIRS") ? shell.get("XDG_DATA_DIRS") : "/usr/local/share:/usr/share"
 	for Dir in Dirs.split ":" {
 		if Dir.length > 0 && !Folders.contains(Dir + "/applications") {
@@ -109,9 +113,11 @@ list str apps.listed const str &Type, const str &Part {
 	Lists.add Config + "/mimeapps.list"
 	str Data = shell.has("XDG_DATA_HOME") ? shell.get("XDG_DATA_HOME") : directories.home + "/.local/share"
 	Lists.add Data + "/applications/mimeapps.list"
-	Lists.add "/etc/xdg/mimeapps.list"
-	Lists.add "/usr/local/share/applications/mimeapps.list"
-	Lists.add "/usr/share/applications/mimeapps.list"
+	if !shell.has "CABRIDER_USERS_APPS_ONLY" {
+		Lists.add "/etc/xdg/mimeapps.list"
+		Lists.add "/usr/local/share/applications/mimeapps.list"
+		Lists.add "/usr/share/applications/mimeapps.list"
+	}
 	for List in Lists {
 		if !files.exists(List) {
 			continue
