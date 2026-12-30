@@ -2007,7 +2007,7 @@ object rider : gui.window {
 	// connecting to a drive, directly (the drives card's Connect)
 	void connect_direct const str &Address {
 		if !shares.can_use {
-			DriveNote = system.kind == "macos" ? "Network drives need libsmb2: brew install libsmb2" : "Network drives need libsmb2"
+			DriveNote = system.kind == "macos" ? "Network drives need libsmb2: Cabby's tools/build-libsmb2.sh" : "Network drives need libsmb2"
 			C.redraw
 			return
 		}
