@@ -36,6 +36,11 @@ fail() { echo "FAIL: $*"; FAILED=1; exit 1; }
 ok() { echo "ok   $*"; }
 
 export HOME=$WORK/home LANG=C.UTF-8
+# (its saved things in the tests' home on a Mac too, whose own are in
+# Application Support; no keyring, a Mac's Keychain asked first: never
+# someone's own read; and network drives through gio, as the tests' own
+# pretend one is, on a Mac too, whose own are reached directly)
+export CABBY_SAVE_FOLDERS=$HOME/.local/share CABBY_KEYRING=none CABRIDER_GIO=1
 # (none of this computer's own network drives: fstab's and mounts', none)
 export CABRIDER_FSTAB=$WORK/no-fstab CABRIDER_MOUNTS=$WORK/no-mounts
 "$HERE/fake_home.sh" "$HOME"

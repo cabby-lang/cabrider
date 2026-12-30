@@ -37,6 +37,7 @@ use local trash
 use local drives
 use local remote
 use shares
+use system
 use secrets
 use local apps
 use local icons
@@ -324,7 +325,7 @@ object rider : gui.window {
 	str GioSaid              // gio's last complaint (its error output)
 	str LoginFor             // the address that asked for them
 	bool Phone               // on a phone (one window): its files from its storage, network drives reached directly
-	bool Direct              // network drives reached directly (the shares library), not through GIO
+	bool Direct              // network drives reached directly (the shares library), not through GIO (a phone's, a Mac's)
 	list remote_drive Remotes   // those reached directly, connected (or a server's, to list its shares)
 	remote_copier Copier     // copying to and from them, on a thread of its own
 	bool Copying
@@ -417,7 +418,9 @@ object rider : gui.window {
 		Gio.on_line gio_said
 		Gio.on_end gio_done
 		Phone = gui.one_window || shell.has("CABRIDER_PHONE")
-		Direct = Phone || shell.has("CABRIDER_DIRECT")
+		// (a Mac has no GIO's network drives, gvfs: its own SMB client there
+		// too, unless CABRIDER_GIO says gio: the tests' pretend one)
+		Direct = Phone || (system.kind == "macos" && !shell.has("CABRIDER_GIO")) || shell.has("CABRIDER_DIRECT")
 		// (a finger drawn up the files scrolls them, on a phone: dragging
 		// them about is the mouse's)
 		if Phone {
@@ -2004,7 +2007,7 @@ object rider : gui.window {
 	// connecting to a drive, directly (the drives card's Connect)
 	void connect_direct const str &Address {
 		if !shares.can_use {
-			DriveNote = "Network drives need libsmb2"
+			DriveNote = system.kind == "macos" ? "Network drives need libsmb2: brew install libsmb2" : "Network drives need libsmb2"
 			C.redraw
 			return
 		}
