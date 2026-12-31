@@ -1,0 +1,13 @@
+// frames_none.cby -- no pictures from videos: Cabby was built without its
+// videos library (FFmpeg's libraries weren't found), so videos keep their
+// icons. The Makefile makes this src/frames.cby then; frames_videos.cby
+// where Cabby has it.
+
+// whether video thumbnails can be made here
+bool frames.can {
+	return false
+}
+
+bool frames.save const str &Path, int Size, const str &Out {
+	return false
+}

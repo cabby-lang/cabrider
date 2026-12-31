@@ -126,13 +126,15 @@ A file's icon shows what's in it, where it can:
 - a picture shrunk (PNG, JPEG, GIF, BMP, SVG);
 - a PDF's first page;
 - an office document's own picture of itself (LibreOffice's documents, spreadsheets and presentations keep one inside, as Microsoft Office's do when "Save preview picture" is on);
-- the start of a text file, or a program's source.
+- the start of a text file, or a program's source;
+- a picture from a video, a little way in, with a play mark on it (MP4, MOV, MKV, WebM, AVI, 3GP), the right way up on a phone;
+- a sound's waveform (WAV, MP3, FLAC, Ogg Vorbis): how loud it is through it, the loudest moment the tallest.
 
-They're made a few at a time, on a thread of their own, as their tiles come into view. Each one is kept in `~/.cache/cabrider/thumbnails`, so it's only read the next time. A file that's changed gets a new one. The preview card shows a PDF's first page, or an office document's picture, too.
+They're made a few at a time, on a thread of their own, as their tiles come into view. Each one is kept in `~/.cache/cabrider/thumbnails`, so it's only read the next time. A file that's changed gets a new one. The preview card shows a PDF's first page, an office document's picture, or a video's picture, too, and a sound's player has its waveform across it.
 
 Files in network drives keep their icons, since each one would have to come over the network. The folder's menu (a right click on empty space) has **Files shown as they look**, to turn them off and on.
 
-PDFs need Poppler: on Debian, `libpoppler-glib8t64`; on Arch, `poppler-glib`.
+PDFs need Poppler: on Debian, `libpoppler-glib8t64`; on Arch, `poppler-glib`. Videos need Cabby built with its videos library, which needs FFmpeg's libraries (`libavformat-dev libavcodec-dev libswscale-dev libswresample-dev` on Debian, `ffmpeg` on Arch, `brew install ffmpeg` on a Mac): without them, CabRider still builds, and videos keep their icons. On a phone, the phone reads them itself.
 
 ## Its look
 
@@ -172,4 +174,4 @@ On a computer, network drives go through GIO as before (mounted, so other progra
 
 ## Still to come
 
-A waveform for sounds, and videos shown as they look.
+Videos played in the preview card.

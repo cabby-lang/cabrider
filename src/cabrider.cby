@@ -2722,12 +2722,26 @@ object rider : gui.window {
 		C.image_fitted Dx, Dy, Dw, Dh, File
 		// (a page, or a photo: edged, as a page on a desk; a picture
 		// with see-through parts, an icon's, as it is)
-		if Kind != "picture" || !Shown[I].Name.lower.ends_with(".png") && !Shown[I].Name.lower.ends_with(".svg") {
+		if Kind != "sound" && (Kind != "picture" || !Shown[I].Name.lower.ends_with(".png") && !Shown[I].Name.lower.ends_with(".svg")) {
 			C.set_color BORDER
 			C.set_line_width 1.0
 			C.rectangle Dx - 0.5, Dy - 0.5, Dw + 1.0, Dh + 1.0
 		}
+		if Kind == "video" {
+			draw_play_mark Dx + Dw / 2.0, Dy + Dh / 2.0, (Dw < Dh ? Dw : Dh) * 0.2
+		}
 		return true
+	}
+
+	// a video's mark, over its picture: a dark round, a white triangle in it,
+	// R across from its middle
+	void draw_play_mark double X, double Y, double R {
+		R = R < 9.0 ? 9.0 : (R > 40.0 ? 40.0 : R)
+		C.set_color "#000000a0"
+		C.fill_circle X, Y, R
+		C.set_color "#ffffff"
+		list double Corners = {X - R * 0.32, Y - R * 0.48, X - R * 0.32, Y + R * 0.48, X + R * 0.52, Y}
+		C.fill_polygon Corners
 	}
 
 	// a thumbnail asked for (unless it already is, or it's being made)
@@ -2828,6 +2842,7 @@ object rider : gui.window {
 		for File in ThumbFiles.values {
 			if File.length > 0 {
 				gui.forget_picture File
+				gui.forget_picture thumbs.wide_for(File)
 			}
 		}
 		ThumbFiles.clear
@@ -2836,11 +2851,11 @@ object rider : gui.window {
 		ThumbWanted.clear
 	}
 
-	// a PDF's or an office document's thumbnail, for the preview card ("" if
-	// it hasn't one, or hasn't yet: asked for)
+	// a PDF's, an office document's, a video's or a sound's thumbnail, for
+	// the preview card ("" if it hasn't one, or hasn't yet: asked for)
 	str preview_thumbnail int I {
 		str Kind = thumbs.kind_of Shown[I].Name, Shown[I].Size
-		if Kind != "pdf" && Kind != "office" || !Thumbnails {
+		if Kind != "pdf" && Kind != "office" && Kind != "video" && Kind != "sound" || !Thumbnails {
 			return ""
 		}
 		str Key = thumb_key I
@@ -3485,16 +3500,25 @@ object rider : gui.window {
 			C.fill_round_rectangle X, At, W, 150.0, look.control_radius
 			C.image_fitted X + 4.0, At + 4.0, W - 8.0, 142.0, Path
 			At += 162.0
-		} else if !Folder && !Far && preview_thumbnail(I).length > 0 {
-			// (a PDF's first page, an office document's own picture of itself)
+		} else if !Folder && !Far && !playable(Name) && preview_thumbnail(I).length > 0 {
+			// (a PDF's first page, an office document's own picture of
+			// itself, a picture from a video)
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 200.0, look.control_radius
 			C.image_fitted X + 8.0, At + 8.0, W - 16.0, 184.0, preview_thumbnail(I)
+			if thumbs.kind_of(Name, Shown[I].Size) == "video" {
+				draw_play_mark X + W / 2.0, At + 100.0, 24.0
+			}
 			At += 212.0
 		} else if !Folder && !Far && playable(Name) {
 			C.set_color FIELD
 			C.fill_round_rectangle X, At, W, 56.0, look.control_radius
 			bool Playing = TrackPath == Path && Track.playing
+			// (its waveform, across it)
+			str Wave = preview_thumbnail I
+			if Wave.length > 0 && files.exists(thumbs.wide_for(Wave)) {
+				C.image_fitted X + 12.0, At + 6.0, W - 24.0, 34.0, thumbs.wide_for(Wave)
+			}
 			// how far it's played
 			if TrackPath == Path {
 				double Part = Track.seconds > 0.0 ? Track.position / Track.seconds : 0.0
