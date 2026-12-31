@@ -12,18 +12,34 @@
 #   make installer-apk  cabinstall.apk, CabInstall: installs an .apk tapped
 #                   in CabRider (which may not itself: Play Protect blocks it)
 #
-# Needs Cabby 1.126.1 or newer (a network photo's thumbnail from its EXIF; a network drive's photos to a viewer on demand; an .apk handed to CabInstall, and --app-installer for it; look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
+# Needs Cabby 1.138.0 or newer (sound.levels and videos' picture_fitted, and videos on a phone, for sounds' and videos' thumbnails; a network photo's thumbnail from its EXIF; a network drive's photos to a viewer on demand; an .apk handed to CabInstall, and --app-installer for it; look.text_box, for its boxes; use pdfs and gui.forget_picture, for thumbnails; its settings, as Cabsettings shows them; the look; see-through windows, double clicks, the wheel; on_hold, a long press, from the pull request that adds it). PDF thumbnails need Poppler (libpoppler-glib8t64 on Debian, poppler-glib on Arch).
 
 CABBY   ?= cabby
 PREFIX  ?= /usr/local
-SOURCES := $(wildcard src/*.cby)
+SOURCES := $(filter-out src/frames.cby,$(wildcard src/*.cby))
+
+# Videos' thumbnails need Cabby's videos library, built only where FFmpeg's
+# libraries were found: src/frames.cby is made frames_videos.cby where this
+# Cabby has it, else frames_none.cby (videos keep their icons). A phone's
+# always has it (Android's own reader).
+HAS_VIDEOS := $(shell printf 'use videos\n\nint main {\n\treturn 0\n}\n' > .videos-probe.cby; $(CABBY) --check .videos-probe.cby >/dev/null 2>&1 && echo yes; rm -f .videos-probe.cby)
+FRAMES := src/frames_$(if $(HAS_VIDEOS),videos,none).cby
+# (made the one wanted, only if it isn't already: so it isn't built again for nothing)
+frames = @cmp -s $(1) src/frames.cby || cp $(1) src/frames.cby
 
 all: cabrider
 
-cabrider: $(SOURCES)
+# (looked at each time: what this Cabby can do may have changed)
+src/frames.cby: FORCE
+	$(call frames,$(FRAMES))
+FORCE:
+.PHONY: FORCE
+
+cabrider: $(SOURCES) src/frames.cby
 	$(CABBY) -c src/cabrider.cby -o $@
 
 apk: $(SOURCES)
+	$(call frames,src/frames_videos.cby)
 	$(CABBY) -c src/cabrider.cby --android --app-name CabRider --app-id org.cabby.cabrider --app-all-files --app-shared "*/*" -o cabrider.apk
 
 # CabInstall: may install an .apk, and nothing else (no network, no files
@@ -32,6 +48,7 @@ installer-apk: installer/cabinstall.cby installer/cabinstall.png
 	$(CABBY) -c installer/cabinstall.cby --android --app-name CabInstall --app-id org.cabby.cabinstall --app-installer -o cabinstall.apk
 
 check:
+	$(call frames,$(FRAMES))
 	$(CABBY) --check src/cabrider.cby
 	$(CABBY) --style src/cabrider.cby
 	$(CABBY) --check tests/parts.cby

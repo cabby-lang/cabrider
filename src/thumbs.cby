@@ -1,7 +1,7 @@
 // thumbs.cby -- what a file looks like, as its icon: a photo shrunk, a
 // PDF's first page, an office document's own little picture of itself
 // (LibreOffice's and Microsoft Office's keep one inside), the start of a
-// text file. Made on a thread of their own, a few at a time, as tiles come
+// text file, a picture from a video, a sound's waveform. Made on a thread of their own, a few at a time, as tiles come
 // into view, and kept in ~/.cache/cabrider/thumbnails, named for the
 // file's place, size and last change: a file changed gets a new one, and a
 // picture already made is only read.
@@ -15,14 +15,18 @@ use archives
 use hashes
 use shell
 use shares
+use sound
 use local remote
+use local frames
 
 const int THUMB = 256        // a thumbnail's longer side, in pixels (crisp on a high-density screen, at 2.5 times)
 const long BIGGEST = 80000000 // bytes: a bigger picture's left as its icon (reading it would take too long)
 const long FARTHEST = 25000000 // bytes: on a network drive, a bigger file's left as its icon (it'd all have to come over the network)
+const long LONGEST = 400000000 // bytes: a bigger sound's left as its icon (reading all of it would take too long)
+const int BARS = 48          // a waveform's bars
 
 // what kind of thumbnail a file gets: "picture", "pdf", "office", "text",
-// or "" (its icon)
+// "video", "sound", or "" (its icon)
 str thumbs.kind_of const str &Name, long Size {
 	str N = Name.lower
 	if N.ends_with(".png") || N.ends_with(".jpg") || N.ends_with(".jpeg") || N.ends_with(".gif") || N.ends_with(".bmp") || N.ends_with(".svg") {
@@ -30,6 +34,12 @@ str thumbs.kind_of const str &Name, long Size {
 	}
 	if N.ends_with ".pdf" {
 		return "pdf"
+	}
+	if N.ends_with(".mp4") || N.ends_with(".m4v") || N.ends_with(".mov") || N.ends_with(".mkv") || N.ends_with(".webm") || N.ends_with(".avi") || N.ends_with(".3gp") {
+		return frames.can ? "video" : ""
+	}
+	if N.ends_with(".mp3") || N.ends_with(".wav") || N.ends_with(".flac") || N.ends_with(".ogg") || N.ends_with(".oga") {
+		return Size <= LONGEST ? "sound" : ""
 	}
 	if N.ends_with(".odt") || N.ends_with(".ods") || N.ends_with(".odp") || N.ends_with(".odg") || N.ends_with(".docx") || N.ends_with(".xlsx") || N.ends_with(".pptx") {
 		return "office"
@@ -97,6 +107,10 @@ str thumbs.make_from const str &Path, const str &Read, const str &Kind, long Siz
 		Made = thumbs.from_inside Read, Part
 	} else if Kind == "text" {
 		Made = thumbs.text_page Read, Part
+	} else if Kind == "video" {
+		Made = frames.save Read, THUMB, Part
+	} else if Kind == "sound" {
+		Made = thumbs.waveform Read, Part, thumbs.wide_for(Out)
 	}
 	if !Made {
 		return ""
@@ -134,6 +148,48 @@ bool thumbs.from_inside const str &Path, const str &Out {
 	}
 	P.save Out
 	return true
+}
+
+// a sound's waveform, wide, for the preview card's player: beside its
+// thumbnail, made with it
+str thumbs.wide_for const str &Thumbnail {
+	return Thumbnail.replace ".png", "-wide.png"
+}
+
+// a sound's waveform: how loud it is through it, as bars from its middle,
+// the loudest moment the tallest (a quiet recording's as tall as a loud
+// one's), on nothing (the tile shows through). A tile's, Out; and a wide
+// one, for the preview card's player, Wide, from the same reading of it.
+bool thumbs.waveform const str &Path, const str &Out, const str &Wide {
+	list double Levels = sound.levels Path, BARS
+	if Levels.length == 0 {
+		return false
+	}
+	double Most = 0.0
+	for V in Levels {
+		Most = V > Most ? V : Most
+	}
+	if Most <= 0.0 {
+		return false
+	}
+	images.picture Tile = thumbs.bars Levels, Most, 256, 144
+	Tile.save Out
+	images.picture Long = thumbs.bars Levels, Most, 384, 48
+	Long.save Wide
+	return true
+}
+
+// bars, W by H, each as tall as its level is of Most
+images.picture thumbs.bars const list double &Levels, double Most, int W, int H {
+	int Step = W / (int)Levels.length
+	images.picture Wave = images.new W, H
+	Wave.set_color "#5b8def"
+	for i in Levels.length {
+		int Tall = (int)(Levels[i] / Most * (double)(H - 4))
+		Tall = Tall < 3 ? 3 : Tall
+		Wave.fill_rectangle (int)i * Step + 1, (H - Tall) / 2, Step - 2, Tall
+	}
+	return Wave
 }
 
 // the start of a text file, as a page: its first lines, small

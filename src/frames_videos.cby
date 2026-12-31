@@ -1,0 +1,33 @@
+// frames_videos.cby -- a picture from a video, for its thumbnail: Cabby's
+// videos library (FFmpeg's on a computer, Android's own on a phone). The
+// Makefile makes this src/frames.cby where Cabby has the videos library;
+// frames_none.cby, where it hasn't, leaves videos as their icons.
+use videos
+use images
+
+// whether video thumbnails can be made here
+bool frames.can {
+	return true
+}
+
+// a picture from the video at Path, a little way in (past a fade from
+// black at its start), as big as fits in Size by Size, saved as Out: false
+// if it can't be read, or has no picture
+bool frames.save const str &Path, int Size, const str &Out {
+	if !videos.can_open Path {
+		return false
+	}
+	videos.video V = videos.open Path
+	if !V.has_picture {
+		return false
+	}
+	double Long = V.length
+	double At = Long / 10.0
+	At = At > 5.0 ? 5.0 : At
+	images.picture P = V.picture_fitted At, Size, Size
+	if P.is_empty {
+		return false
+	}
+	P.save Out
+	return true
+}

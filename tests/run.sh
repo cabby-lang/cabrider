@@ -216,6 +216,29 @@ run_in "$T" "right 1 500 500; key end; key up; key enter; wait 50"
 grep -q '^thumbnails no$' "$HOME/.config/cabrider/settings" || fail "Files shown as they look: turned off in the folder's menu, and kept"
 ok "files shown as they look: a PDF's first page, a picture, a text file's start; and turned off"
 
+# a video's picture (where this Cabby has its videos library: FFmpeg's) and
+# a sound's waveform, with a wide one for the preview card's player (Cabby's
+# own test video, tests/colors.mkv; a second of a tone, tests/tone.wav)
+V=$HOME/Media
+mkdir -p "$V"
+cp "$HERE/colors.mkv" "$HERE/tone.wav" "$V/"
+export XDG_CACHE_HOME=$WORK/cache-media
+# (turned off above: on again)
+grep -v '^thumbnails ' "$HOME/.config/cabrider/settings" >"$WORK/settings" || true
+mv "$WORK/settings" "$HOME/.config/cabrider/settings"
+run_in "$V" "wait 100; pause 1500; wait 100; pause 300; wait 50; $(shot media-thumbnails)"
+Wide=$(ls "$XDG_CACHE_HOME/cabrider/thumbnails" 2>/dev/null | grep -c -- '-wide\.png$' || true)
+All=$(ls "$XDG_CACHE_HOME/cabrider/thumbnails" 2>/dev/null | grep -c '\.png$' || true)
+[ "$Wide" = 1 ] || fail "a sound's waveform: its wide one made, for the preview card ($Wide)"
+if cmp -s "$HERE/../src/frames.cby" "$HERE/../src/frames_videos.cby"; then
+	[ "$All" = 3 ] || fail "thumbnails: a video's picture, and a sound's waveform and its wide one ($All)"
+	ok "files shown as they look: a video's picture, and a sound's waveform"
+else
+	[ "$All" = 2 ] || fail "thumbnails: a sound's waveform and its wide one, the video left as its icon ($All)"
+	ok "files shown as they look: a sound's waveform (videos as icons: no videos library in this Cabby)"
+fi
+export XDG_CACHE_HOME=$WORK/cache
+
 # a box dragged out over the files: what it touches picked (a.txt and b.txt
 # of four), and Delete takes them
 B=$HOME/Box
