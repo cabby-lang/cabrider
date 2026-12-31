@@ -3010,6 +3010,11 @@ object rider : gui.window {
 			C.write BoxX + 36.0, 17.0, BoxW < 200.0 ? "Search" : "Search below here"
 		}
 		add_zone BoxX, 9.0, BoxW, 34.0, SEARCH_BOX, 0, ""
+		if SearchTapped {
+			// (on a phone, only a touch on a box typed in brings the
+			// keyboard back: not one on a file, a button, a menu)
+			C.set_typing_at BoxX, 9.0, BoxW, 34.0
+		}
 	}
 
 	void draw_arrow double X, const str &Icon, int Kind, bool Can {
@@ -3866,6 +3871,7 @@ object rider : gui.window {
 			C.set_color TEXT
 			NameBox.Size = 13.0
 			NameBox.draw C, X0 + 22.0, Fy, Fw - 20.0, 32.0, true
+			C.set_typing_at X0 + 12.0, Fy, Fw, 32.0
 			At = Fy + 32.0 + 8.0
 		} else {
 			C.set_font bold(13)
@@ -3951,6 +3957,7 @@ object rider : gui.window {
 		C.set_color TEXT
 		NameBox.Size = 14.0
 		NameBox.draw C, Fx + 12.0, Fy, Fw - 24.0, Fh, true
+		C.set_typing_at Fx, Fy, Fw, Fh
 		// a note (a file of that name is there), under the box on a wide window
 		if More.length > 0 && Note.length > 0 && !Narrow {
 			C.set_font sans(11)
@@ -3987,6 +3994,7 @@ object rider : gui.window {
 		C.set_color TEXT
 		RenameBox.Size = tile_font_size
 		RenameBox.draw C, X + 6.0, Y, W - 12.0, 24.0, true
+		C.set_typing_at X, Y, W, 24.0
 		C.part "entry", "New name: " + RenameBox.Text, X, Y, W, 24.0
 	}
 
@@ -4250,6 +4258,9 @@ object rider : gui.window {
 			C.set_color TEXT
 			double Room = W - 24.0 - 24.0 - (Which == 2 ? 30.0 : 0.0)
 			bool Into = Which == LoginField
+			if Into {
+				C.set_typing_at X, Y, W - 24.0, 40.0
+			}
 			if Which == 0 {
 				AddressBox.Size = 13.0
 				AddressBox.draw C, X + 12.0, Y + 4.0, Room, 32.0, Into
