@@ -46,7 +46,8 @@ use mime
 use hashes
 
 const int TOP = 52           // the path bar's height
-const int SIDE = 56          // the places' width
+const int SIDE = 56          // the places' width: their icons
+const int SIDE_NAMED = 184   // and with their names, in a window wide enough
 const int PREVIEW = 232      // the preview's width
 const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
 const int MENU_ROW = 30      // a line of the right click's menu
@@ -326,6 +327,9 @@ object rider : gui.window {
 	str LoginFor             // the address that asked for them
 	bool Phone               // on a phone (one window): its files from its storage, network drives reached directly
 	bool Direct              // network drives reached directly (the shares library), not through GIO (a phone's, a Mac's)
+	bool IconsSide           // the places always as icons (CABRIDER_ICONS_SIDE: the tests')
+	int OnlyAtLetGo = -1     // one of several picked, pressed: the only one picked if let go without a drag
+	bool OnMac               // on a Mac: its shortcuts as a Mac's
 	list remote_drive Remotes   // those reached directly, connected (or a server's, to list its shares)
 	remote_copier Copier     // copying to and from them, on a thread of its own
 	bool Copying
@@ -421,6 +425,8 @@ object rider : gui.window {
 		// (a Mac has no GIO's network drives, gvfs: its own SMB client there
 		// too, unless CABRIDER_GIO says gio: the tests' pretend one)
 		Direct = Phone || (system.kind == "macos" && !shell.has("CABRIDER_GIO")) || shell.has("CABRIDER_DIRECT")
+		IconsSide = shell.has "CABRIDER_ICONS_SIDE"
+		OnMac = system.kind == "macos"
 		// (a finger drawn up the files scrolls them, on a phone: dragging
 		// them about is the mouse's)
 		if Phone {
@@ -504,7 +510,11 @@ object rider : gui.window {
 		Cursor = 0
 		Anchor = 0
 		Seen = changed_here
-		if !listing.can_open(Here) {
+		if !listing.can_open(Here) && Here == trash.files && trash.mac {
+			// (macOS keeps the Trash's contents from a program it hasn't
+			// been given Full Disk Access; deleting to it still works)
+			Note = "macOS keeps the Trash private: to look in it here, give CabRider Full Disk Access in System Settings, Privacy & Security"
+		} else if !listing.can_open(Here) {
 			Note = "Can't look in " + listing.name_of(Here)
 		} else {
 			Note = ""
@@ -763,11 +773,44 @@ object rider : gui.window {
 		Held = picked_paths
 		Moving = Move
 		Note = ""
+		// (on the clipboard too, as a file browser puts them: another
+		// CabRider window pastes them, or another file browser)
+		list str Mine = local_only Held
+		if Mine.length > 0 {
+			gui.set_clipboard_files Mine, Move
+		}
+	}
+
+	// the paths on this computer of those (not a drive's reached directly)
+	list str local_only const list str &Paths const {
+		list str Out
+		for P in Paths {
+			if !remote.is(P) {
+				Out.add P.copy
+			}
+		}
+		return Out
+	}
+
+	// files another window (or program) put on the clipboard, taken as
+	// what's held, if they aren't what this one holds already
+	void take_clipboard {
+		list str Clip = gui.clipboard_files
+		if Clip.length == 0 || Clip.join("\n") == local_only(Held).join("\n") {
+			return
+		}
+		Held = Clip
+		Moving = gui.clipboard_cut
+		FromShare = false
 	}
 
 	// copies or moves what's held into Here
 	void paste {
-		if searching || Held.length == 0 {
+		if searching {
+			return
+		}
+		take_clipboard
+		if Held.length == 0 {
 			return
 		}
 		bool AnyRemote = remote.is Here
@@ -800,6 +843,10 @@ object rider : gui.window {
 			Said = "Saved " + counted((int)Held.length, "file") + " here"
 		}
 		FromShare = false
+		// (moved: on the clipboard no more, as a file browser does)
+		if Moving && Failed == 0 {
+			gui.set_clipboard ""
+		}
 		Held.clear
 		reload
 		Note = Said
@@ -988,6 +1035,10 @@ object rider : gui.window {
 			Note = picked_count == 1 ? "Its path is copied" : "Their paths are copied"
 		} else if Action == "new folder" {
 			new_folder
+		} else if Action == "new window" {
+			new_window remote.is(Here) || searching ? directories.home : Here.copy
+		} else if Action == "open new window" {
+			new_window picked_paths[0]
 		} else if Action == "all" {
 			pick_all
 		} else if Action == "hidden" {
@@ -1064,14 +1115,16 @@ object rider : gui.window {
 		bool InTrash = trash.holds(Here) && !searching
 		if N == 0 {
 			// the folder itself
-			menu_add "Paste", "paste", "Ctrl+V", Held.length > 0 && !searching && !InTrash, false
+			bool Pastable = Held.length > 0 || gui.clipboard_files.length > 0
+			menu_add "Paste", "paste", "Ctrl+V", Pastable && !searching && !InTrash, false
 			menu_add "New folder", "new folder", "Ctrl+Shift+N", !searching && !InTrash, false
+			menu_add "New window", "new window", "Ctrl+N", !Phone && !Choosing, false
 			menu_add "Select all", "all", "Ctrl+A", Shown.length > 0, false
 			if can_empty_trash {
 				menu_add "Empty the trash", "empty trash", "", true, false
 			}
 			menu_line
-			menu_add "Show hidden files", "hidden", "Ctrl+H", true, Hidden
+			menu_add "Show hidden files", "hidden", OnMac ? "Cmd+Shift+." : "Ctrl+H", true, Hidden
 			menu_add "Files shown as they look", "thumbnails", "", true, Thumbnails
 			bool Has = Icons.has_theme
 			menu_add Has ? "Icons from the theme" : "Icons from the theme (none set)", "icons", "", Has, ThemeIcons
@@ -1113,6 +1166,9 @@ object rider : gui.window {
 		menu_add "Copy", "copy", "Ctrl+C", true, false
 		if OneFolder && Held.length > 0 {
 			menu_add "Paste into " + listing.name_of(Paths[0]), "paste into", "", true, false
+		}
+		if OneFolder && !Phone && !Choosing && !remote.is(Paths[0]) {
+			menu_add "Open in a new window", "open new window", "", true, false
 		}
 		menu_add "Rename", "rename", "F2", N == 1, false
 		menu_add "Copy the path", "copy path", "", true, false
@@ -1229,7 +1285,7 @@ object rider : gui.window {
 	void open_menu_by_keys {
 		Renaming = -1
 		int I = picked_count > 0 && Cursor < (int)Shown.length && Picked[Cursor] ? Cursor : -1
-		double X = (double)(SIDE + look.gap_px) + 40.0
+		double X = (double)(side_w + look.gap_px) + 40.0
 		double Y = (double)(TOP + look.gap_px) + 40.0
 		for Z in Zones {
 			if Z.Kind == ITEM && Z.Index == I {
@@ -1575,6 +1631,11 @@ object rider : gui.window {
 		bool Was = Dragging
 		Dragging = false
 		Pressed = -1
+		// (one of several pressed, and not dragged: now the only one)
+		if OnlyAtLetGo >= 0 && !Was && OnlyAtLetGo < (int)Picked.length {
+			pick_only OnlyAtLetGo
+		}
+		OnlyAtLetGo = -1
 		BoxPressed = false
 		if Boxing {
 			box_to (double)C.mouse_x, (double)C.mouse_y
@@ -2419,6 +2480,23 @@ object rider : gui.window {
 		C.redraw
 	}
 
+	// another window, in Folder: another CabRider (CABRIDER_SELF: the
+	// program to start, for the tests; on a Mac, the app, by open: a
+	// program started from the Dock has no PATH to find it by)
+	void new_window const str &Folder {
+		str Quoted = "'" + Folder.replace("'", "'\\''") + "'"
+		str Command = "cabrider " + Quoted
+		if shell.has "CABRIDER_SELF" {
+			Command = shell.get("CABRIDER_SELF") + " " + Quoted
+		} else if OnMac {
+			Command = "open -n -a CabRider --args " + Quoted
+		}
+		process P
+		P.detach
+		P.start Command + " >/dev/null 2>&1"
+		Note = "A new window, in " + listing.name_of(Folder)
+	}
+
 	// ---- the layout
 
 	bool wide {
@@ -2426,7 +2504,7 @@ object rider : gui.window {
 	}
 
 	double files_width {
-		double W = (double)C.width - (double)(SIDE + look.gap_px)
+		double W = (double)C.width - (double)(side_w + look.gap_px)
 		if wide {
 			W -= (double)(PREVIEW + look.gap_px)
 		}
@@ -2585,7 +2663,7 @@ object rider : gui.window {
 	// where a thing's tile (or a search's row) is, counted as if nothing
 	// were scrolled: X, Y, W, H
 	void place_of int I, double &X, double &Y, double &W, double &H {
-		double X0 = (double)(SIDE + look.gap_px)
+		double X0 = (double)(side_w + look.gap_px)
 		double Y0 = (double)(TOP + look.gap_px)
 		if searching {
 			X = X0 + 8.0
@@ -3056,11 +3134,21 @@ object rider : gui.window {
 		return Best
 	}
 
+	// the places' width: with their names where the window has room (not
+	// on a phone), else their icons alone (CABRIDER_ICONS_SIDE: always,
+	// for the tests, which press where things are)
+	int side_w const {
+		return !Phone && C.width >= 900 && !IconsSide ? SIDE_NAMED : SIDE
+	}
+
 	void draw_places {
 		double Y0 = (double)(TOP + look.gap_px)
 		double H = (double)C.height - Y0 - foot_room
 		str CardEdge = edge
-		look.card_edged C, 0.0, Y0, (double)SIDE, H, CardEdge
+		double Sw = (double)side_w
+		bool Named = side_w > SIDE
+		double Rw = Sw - 16.0   // (a row's width)
+		look.card_edged C, 0.0, Y0, Sw, H, CardEdge
 		int In = place_here
 		for i in Places.length {
 			double Y = Y0 + 10.0 + 46.0 * (double)i
@@ -3070,7 +3158,7 @@ object rider : gui.window {
 			bool On = (int)i == In
 			if On || lit(PLACE, (int)i) {
 				C.set_color BORDER
-				C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+				C.fill_round_rectangle 8.0, Y, Rw, 40.0, 10.0
 			}
 			str Themed = ThemeIcons ? Icons.for_folder(theme_place_icon(Places[i].Icon)) : ""
 			if Themed.length > 0 {
@@ -3078,29 +3166,39 @@ object rider : gui.window {
 			} else {
 				look.icon C, Places[i].Icon, 18.0, Y + 10.0, 20.0, On ? ACCENT : TEXT
 			}
+			if Named {
+				C.set_font sans(14)
+				C.set_color On ? ACCENT : TEXT
+				C.write 52.0, Y + 11.0, look.fitted(C, Places[i].Name, Rw - 52.0)
+			}
 			if lit_drop PLACE, (int)i {
 				C.set_color ACCENT
 				C.set_line_width 2.0
-				C.round_rectangle 9.0, Y + 1.0, 38.0, 38.0, 10.0
+				C.round_rectangle 9.0, Y + 1.0, Rw - 2.0, 38.0, 10.0
 				C.set_line_width 1.0
 			}
-			add_zone 8.0, Y, 40.0, 40.0, PLACE, (int)i, ""
+			add_zone 8.0, Y, Rw, 40.0, PLACE, (int)i, ""
 		}
 		// the network drives, at the bottom
 		double Y = Y0 + H - 50.0
 		if DrivesOpen {
 			C.set_color ACCENT
-			C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+			C.fill_round_rectangle 8.0, Y, Rw, 40.0, 10.0
 		} else if lit NETWORK, 0 {
 			C.set_color BORDER
-			C.fill_round_rectangle 8.0, Y, 40.0, 40.0, 10.0
+			C.fill_round_rectangle 8.0, Y, Rw, 40.0, 10.0
 		}
 		look.icon C, "network", 18.0, Y + 10.0, 20.0, DrivesOpen ? ON_ACCENT : TEXT
-		add_zone 8.0, Y, 40.0, 40.0, NETWORK, 0, ""
+		if Named {
+			C.set_font sans(14)
+			C.set_color DrivesOpen ? ON_ACCENT : TEXT
+			C.write 52.0, Y + 11.0, "Network drives"
+		}
+		add_zone 8.0, Y, Rw, 40.0, NETWORK, 0, ""
 	}
 
 	void draw_files {
-		double X0 = (double)(SIDE + look.gap_px)
+		double X0 = (double)(side_w + look.gap_px)
 		double Y0 = (double)(TOP + look.gap_px)
 		double W = files_width
 		double H = files_height
@@ -3872,7 +3970,7 @@ object rider : gui.window {
 			if picked_count == 0 && Held.length == 0 && Note.length == 0 && !Choosing && !can_empty_trash {
 				return
 			}
-			W = Phone ? (double)C.width - (double)(SIDE + look.gap_px) - 16.0 : 260.0
+			W = Phone ? (double)C.width - (double)(side_w + look.gap_px) - 16.0 : 260.0
 			X0 = (double)C.width - (Phone ? 8.0 : 12.0) - W
 			Y0 = (double)C.height - 12.0 - H
 			str Edge = edge
@@ -4132,7 +4230,7 @@ object rider : gui.window {
 	// gone to); with +, one to add: its address, the name and password it
 	// may ask, and Connect; with −, those that can be removed
 	void draw_drives {
-		double Wide = (double)C.width - (double)(SIDE + look.gap_px + 4) - 8.0
+		double Wide = (double)C.width - (double)(side_w + look.gap_px + 4) - 8.0
 		double W = Wide < 380.0 ? Wide : 380.0
 		bool Adding = DrivesShow == SHOW_ADD
 		bool Removing = DrivesShow == SHOW_REMOVE
@@ -4153,7 +4251,7 @@ object rider : gui.window {
 		}
 		H += (double)Why.length * 20.0 + (Why.length > 0 ? 8.0 : 0.0)
 		H += Waiting && !Adding ? 28.0 : 0.0
-		double X0 = (double)(SIDE + look.gap_px + 4)
+		double X0 = (double)(side_w + look.gap_px + 4)
 		double Y0 = (double)C.height - 8.0 - H
 		// (on a phone, typed into: at the top, above its keyboard)
 		if Phone && LoginField >= 0 {
@@ -4678,6 +4776,11 @@ object rider : gui.window {
 			Anchor = I
 		} else if gui.shift_held {
 			pick_run I
+		} else if Picked[I] && picked_count > 1 {
+			// (one of several picked: they stay picked, to be dragged
+			// together; let go without dragging, it's the only one)
+			Cursor = I
+			OnlyAtLetGo = I
 		} else {
 			pick_only I
 		}
@@ -4774,7 +4877,11 @@ object rider : gui.window {
 		} else if K == "alt+up" {
 			go_up
 		} else if K == "left" || K == "right" || K == "up" || K == "down" || K == "home" || K == "end" || K == "page_up" || K == "page_down" {
-			move_cursor K
+			move_cursor K, false
+		} else if K == "shift+left" || K == "shift+right" || K == "shift+up" || K == "shift+down" || K == "shift+home" || K == "shift+end" || K == "shift+page_up" || K == "shift+page_down" {
+			// (with Shift: all from where it began to where it goes picked)
+			str Bare = K[6 to]
+			move_cursor Bare, true
 		} else if K == "delete" {
 			if trash.holds(Here) && !searching {
 				delete_for_good
@@ -4795,7 +4902,11 @@ object rider : gui.window {
 			hold true
 		} else if K == "ctrl+v" {
 			paste
-		} else if K == "ctrl+h" {
+		} else if K == "ctrl+n" && !Phone && !Choosing {
+			new_window remote.is(Here) || searching ? directories.home : Here.copy
+		} else if K == "ctrl+h" && !OnMac || K == "ctrl+." {
+			// (on a Mac, Cmd+H hides the program, as everywhere there:
+			// hidden files are Cmd+Shift+., as in Finder)
 			Hidden = !Hidden
 			keep_setting "hidden", Hidden ? "yes" : "no"
 			if !searching {
@@ -4845,7 +4956,7 @@ object rider : gui.window {
 		}
 	}
 
-	void move_cursor const str &K {
+	void move_cursor const str &K, bool Extend {
 		int Count = (int)Shown.length
 		if Count == 0 {
 			return
@@ -4871,6 +4982,7 @@ object rider : gui.window {
 		}
 		if picked_count == 0 && (K == "left" || K == "right" || K == "up" || K == "down") {
 			To = Cursor   // the first key picks where it is
+			Anchor = Cursor
 		}
 		if To < 0 {
 			To = 0
@@ -4878,7 +4990,11 @@ object rider : gui.window {
 		if To >= Count {
 			To = Count - 1
 		}
-		pick_only To
+		if Extend {
+			pick_run To
+		} else {
+			pick_only To
+		}
 		show_cursor
 	}
 }

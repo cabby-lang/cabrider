@@ -40,7 +40,9 @@ export HOME=$WORK/home LANG=C.UTF-8
 # Application Support; no keyring, a Mac's Keychain asked first: never
 # someone's own read; and network drives through gio, as the tests' own
 # pretend one is, on a Mac too, whose own are reached directly)
-export CABBY_SAVE_FOLDERS=$HOME/.local/share CABBY_KEYRING=none CABRIDER_GIO=1
+# (CABRIDER_ICONS_SIDE: the places as icons, in a window wide enough for
+# their names too, as the presses below are where they are then)
+export CABBY_SAVE_FOLDERS=$HOME/.local/share CABBY_KEYRING=none CABRIDER_GIO=1 CABRIDER_ICONS_SIDE=1
 # (none of this computer's own network drives: fstab's and mounts', none)
 export CABRIDER_FSTAB=$WORK/no-fstab CABRIDER_MOUNTS=$WORK/no-mounts
 "$HERE/fake_home.sh" "$HOME"
@@ -49,8 +51,28 @@ TRASH=$HOME/.local/share/Trash/files
 
 # ---- 1. its parts
 cabby "$HERE/parts.cby" "$HOME" || fail "its parts"
+# (and again with a Mac's Trash: ~/.Trash, CabRider's own notes of where
+# things came from kept beside its settings)
+CABRIDER_MAC_TRASH=1 cabby "$HERE/parts.cby" "$HOME" >"$WORK/parts-mac" 2>&1 || fail "its parts, with a Mac's Trash: $(grep -v '^ok' "$WORK/parts-mac")"
+[ -d "$HOME/.Trash" ] && [ -d "$HOME/.local/share/cabrider/trash-info" ] || fail "a Mac's Trash: ~/.Trash, and CabRider's notes of where things came from"
+ok "a Mac's Trash (~/.Trash): to it, and put back, as CabRider noted where each came from"
 
 # ---- 2. its window, by a script
+
+# a new window (Ctrl+N): another CabRider, in the folder it's in
+# (CABRIDER_SELF: a pretend one, saying where it was asked to open)
+printf '#!/bin/sh\necho "$1" >"%s/new-window"\n' "$WORK" >"$WORK/self"
+chmod +x "$WORK/self"
+CABRIDER_SELF=$WORK/self CABBY_GUI_SCRIPT="wait 100; key ctrl+n; pause 500; wait 50; close" "$RIDER" "$HOME/Music" >"$WORK/log" 2>&1
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$WORK/new-window" ] && break; sleep 0.3; done
+[ "$(cat "$WORK/new-window" 2>/dev/null)" = "$HOME/Music" ] || fail "Ctrl+N: a new window, in Music ($(cat "$WORK/new-window" 2>/dev/null))"
+ok "Ctrl+N: a new window, in the folder it's in"
+
+# the places with their names, in a window wide enough (1000 across):
+# Music, pressed by its name, opened
+env -u CABRIDER_ICONS_SIDE CABBY_GUI_SCRIPT="wait 100; press 1 100 174; wait 50; close" "$RIDER" "$HOME" >"$WORK/log" 2>&1
+grep -q "^here: $HOME/Music$" "$WORK/log" || fail "the places with their names: Music pressed by its name ($(cat "$WORK/log"))"
+ok "the places with their names, in a window wide enough: Music pressed by its name"
 # (1000 by 700: four columns of tiles, 163 apart, 112 down, the first's
 # middle at 155, 126; things found 58 apart, the first's middle at 96)
 shot() { [ -n "$SHOTS" ] && echo "shot $SHOTS/$1.png;" || true; }
@@ -97,6 +119,7 @@ ok "its settings: hidden files kept (Ctrl+H), and the folder it opens in"
 mkdir -p "$WORK/gio"
 cat >"$WORK/gio/gio" <<'GIO'
 #!/bin/sh
+echo "called: $*" >>"$GIO_LOG"
 case "$1 $2" in
 "mount -l") exit 0 ;;
 "info "*) echo "local path: $HOME/Music"; exit 0 ;;
@@ -113,8 +136,8 @@ chmod +x "$WORK/gio/gio"
 export GIO_LOG=$WORK/gio.log
 mkdir -p "$HOME/.local/share/cabrider"
 printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
-PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 655; pause 1000; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 1000; wait 50;"
-grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio: $(cat "$GIO_LOG" 2>/dev/null) $(cat "$WORK/log")"
+PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 655; pause 2500; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 2500; wait 50;"
+grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio (what gio was asked: $(tr '\n' ';' <"$GIO_LOG" 2>/dev/null)) $(cat "$WORK/log")"
 ! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
 ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
 
@@ -181,6 +204,14 @@ ok "the folder's menu: a new folder, named as it's made"
 run_in "$D" "press 1 481 126; drag 1 400 140; drag 1 160 130; release 1 160 130; wait 50"
 [ -f "$D/Inbox/new.txt" ] && [ ! -f "$D/new.txt" ] || fail "new.txt dragged onto Inbox: moved there ($(ls "$D" "$D/Inbox"))"
 ok "a file dragged onto a folder: moved into it"
+
+# two picked (x.txt, then Shift+Right: y.txt too), y.txt pressed and
+# dragged onto Inbox: both go, not just the one pressed
+printf 'x' >"$D/x.txt"
+printf 'y' >"$D/y.txt"
+run_in "$D" "press 1 481 126; release 1 481 126; key shift+right; press 1 642 126; drag 1 560 140; drag 1 160 130; release 1 160 130; wait 50"
+[ -f "$D/Inbox/x.txt" ] && [ -f "$D/Inbox/y.txt" ] || fail "two picked, one dragged onto Inbox: both moved ($(ls "$D" "$D/Inbox"))"
+ok "two files picked, dragged by one of them: both moved"
 
 echo outside >"$WORK/outside.txt"
 run_in "$D" "drop 1 318 126 $WORK/outside.txt; wait 50"

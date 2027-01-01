@@ -1,21 +1,36 @@
 // trash.cby -- deleting to the trash, and back: the freedesktop.org trash
 // that file managers share (~/.local/share/Trash), so what CabRider
-// deletes can be put back from any of them, and the other way around.
-// And copying and moving, which deleting and putting back are kinds of.
+// deletes can be put back from any of them, and the other way around. On
+// a Mac, the Mac's own Trash (~/.Trash), where CabRider keeps its own
+// note of where each thing it puts there came from (Finder's are in its
+// .DS_Store, which only Finder reads): what CabRider deletes, CabRider
+// puts back. And copying and moving, which deleting and putting back are
+// kinds of.
 
 use files
 use dates
 use shell
 use directories
+use system
 use local listing
 
-str trash.folder {
-	return directories.home + "/.local/share/Trash"
+// whether it's a Mac's Trash (CABRIDER_MAC_TRASH: the tests', on Linux)
+bool trash.mac {
+	return system.kind == "macos" || shell.has("CABRIDER_MAC_TRASH")
 }
 
-// where the trash keeps what's in it
+str trash.folder {
+	return trash.mac ? directories.home + "/.Trash" : directories.home + "/.local/share/Trash"
+}
+
+// where the trash keeps what's in it (on a Mac, the Trash itself)
 str trash.files {
-	return trash.folder + "/files"
+	return trash.mac ? trash.folder : trash.folder + "/files"
+}
+
+// where the notes of where each thing came from are kept
+str trash.info {
+	return trash.mac ? directories.home + "/.local/share/cabrider/trash-info" : trash.folder + "/info"
 }
 
 // whether Path is in the trash (or is it)
@@ -102,11 +117,11 @@ int trash.hex_digit char C {
 // moves something (a file or a whole folder) to the trash; whether it went
 bool trash.put const str &Path {
 	directories.make trash.files
-	directories.make trash.folder + "/info"
+	directories.make trash.info
 	str Name = trash.free_name trash.files, listing.name_of(Path)
 	date_time Now = dates.now
 	str Info = "[Trash Info]\nPath=" + trash.encoded(Path) + "\nDeletionDate=" + Now.format("yyyy-mm-dd") + "T" + Now.format("hh:mm:ss") + "\n"
-	str InfoFile = trash.folder + "/info/" + Name + ".trashinfo"
+	str InfoFile = trash.info + "/" + Name + ".trashinfo"
 	files.write InfoFile, Info
 	if !trash.move_to(Path, listing.join(trash.files, Name)) {
 		files.delete InfoFile
@@ -117,7 +132,7 @@ bool trash.put const str &Path {
 
 // where something in the trash came from ("": it isn't known)
 str trash.came_from const str &Path {
-	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	str InfoFile = trash.info + "/" + listing.name_of(Path) + ".trashinfo"
 	if !files.exists(InfoFile) {
 		return ""
 	}
@@ -143,7 +158,7 @@ bool trash.restore const str &Path {
 	if !trash.move_to(Path, Into) {
 		return false
 	}
-	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	str InfoFile = trash.info + "/" + listing.name_of(Path) + ".trashinfo"
 	if files.exists InfoFile {
 		files.delete InfoFile
 	}
@@ -155,7 +170,7 @@ bool trash.delete_for_good const str &Path {
 	if !trash.holds(Path) {
 		return false   // (only ever from the trash)
 	}
-	str InfoFile = trash.folder + "/info/" + listing.name_of(Path) + ".trashinfo"
+	str InfoFile = trash.info + "/" + listing.name_of(Path) + ".trashinfo"
 	if files.exists InfoFile {
 		files.delete InfoFile
 	}

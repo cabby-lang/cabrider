@@ -53,11 +53,13 @@ A file browser for [Cabpatch](https://github.com/cabby-lang/cabpatch), written i
 | Typing | searches below here; **Backspace** takes a letter off, **Escape** goes back to the folder |
 | **Backspace** | up a folder |
 | **Alt+Left**, **Alt+Right**, **Alt+Up** | back, forward, up |
-| Arrows, **Home**, **End**, **Page Up**, **Page Down** | move around the files |
+| Arrows, **Home**, **End**, **Page Up**, **Page Down** | move around the files; with **Shift**, picking all the way |
+| Dragging one of several picked | drags them all (let go without dragging: it's the only one picked) |
 | **Delete** | to the trash (in the trash: delete for good, asked once) |
-| **Ctrl+C**, **Ctrl+X**, then **Ctrl+V** | copy or move, into the folder you're in when you paste |
+| **Ctrl+C**, **Ctrl+X**, then **Ctrl+V** | copy or move, into the folder you're in when you paste: in another CabRider window too, or another file browser (they're put on the clipboard as a file browser puts them) |
 | **Ctrl+A** | picks everything |
-| **Ctrl+H** | shows hidden files, or hides them |
+| **Ctrl+H** (on a Mac, **Cmd+Shift+.**, as in Finder) | shows hidden files, or hides them |
+| **Ctrl+N** | a new window, in the folder you're in (a folder's menu: **Open in a new window**) |
 | **Space** | plays or pauses a sound picked (WAV, MP3, FLAC, Ogg) |
 | **F2** | changes the name of what's picked, in place: **Enter** keeps it, **Escape** doesn't |
 | **Ctrl+Shift+N** | a new folder, its name given at once |
@@ -68,7 +70,15 @@ is in.
 
 The trash is the one other file managers use (`~/.local/share/Trash`),
 so what CabRider deletes can be put back from them, and theirs from it.
-In the trash, **Put back** puts things back where they came from.
+In the trash, **Put back** puts things back where they came from. On a
+Mac it's the Mac's own Trash (`~/.Trash`), and CabRider notes where each
+thing it deletes came from, so it can put back what it deleted (Finder's
+own notes are Finder's). macOS lets a program look inside the Trash only
+with Full Disk Access (System Settings, Privacy & Security); without it,
+deleting still works, and the Trash says so.
+
+The places down the side have their names beside them when the window's
+wide enough, and their icons alone when it isn't.
 
 Network drives are connected with GIO (`gio mount`), as GNOME's file
 managers do it, so a drive connected in one is connected in the others.
