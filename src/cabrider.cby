@@ -50,6 +50,8 @@ const int SIDE = 56          // the places' width: their icons
 const int SIDE_NAMED = 184   // and with their names, in a window wide enough
 const int PREVIEW = 232      // the preview's width
 const int STATUS_ROW = 20    // a line of the status card (what's selected, what's held)
+// (the Mac's Trash, private till CabRider's given Full Disk Access)
+const str MAC_TRASH_PRIVATE = "macOS keeps the Trash private.\nTo look in it here, give CabRider Full Disk Access\nin System Settings, Privacy & Security."
 const int MENU_ROW = 30      // a line of the right click's menu
 const int MENU_WIDTH = 300
 const int ROW = 58           // a thing found by a search: 56, and 2 between
@@ -513,7 +515,7 @@ object rider : gui.window {
 		if !listing.can_open(Here) && Here == trash.files && trash.mac {
 			// (macOS keeps the Trash's contents from a program it hasn't
 			// been given Full Disk Access; deleting to it still works)
-			Note = "macOS keeps the Trash private: to look in it here, give CabRider Full Disk Access in System Settings, Privacy & Security"
+			Note = MAC_TRASH_PRIVATE.copy
 		} else if !listing.can_open(Here) {
 			Note = "Can't look in " + listing.name_of(Here)
 		} else {
@@ -3212,7 +3214,20 @@ object rider : gui.window {
 				Words = Finder.Going ? "Looking…" : "Nothing below here matches"
 			}
 			C.set_color SUBTEXT
-			look.write_centered C, X0 + W / 2.0, Y0 + H / 2.0 - 8.0, Words
+			// (a line at a time, as many as it needs: a long one, as the
+			// Mac's Trash kept private, ran out over the cards beside)
+			double Lw = W - 48.0 < 360.0 ? W - 48.0 : 360.0
+			list str Lines
+			for Part in Words.split "\n" {
+				for Line in wrapped Part, Lw > 120.0 ? Lw : 120.0 {
+					Lines.add Line.copy
+				}
+			}
+			double Ly = Y0 + H / 2.0 - 8.0 - (double)(Lines.length - 1) * 10.0
+			for Line in Lines {
+				look.write_centered C, X0 + W / 2.0, Ly, Line
+				Ly += 20.0
+			}
 			return
 		}
 		keep_scrolled_in
@@ -3787,6 +3802,9 @@ object rider : gui.window {
 			More = Note.length > 0 ? Note.copy : (Sure ? "They can't be put back after" : "")
 			Words.add Sure ? "Really empty it?" : "Empty the trash"
 			Actions.add "empty trash"
+		} else if Note == MAC_TRASH_PRIVATE {
+			// (all of it in the files' card: here, said short)
+			Says = "Needs Full Disk Access"
 		} else if Note.length > 0 {
 			Says = Note.copy
 		} else if !searching {
