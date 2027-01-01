@@ -312,6 +312,9 @@ object rider : gui.window {
 	bool FromShare           // ...shared to it (Android's Share): saved where it's told
 	bool Sure                // Delete for good, asked once
 	bool DrivesOpen
+	// Here's on a network drive (reached directly, or the folder it's
+	// mounted on, or below): the drives lit at the side, not Home
+	bool OnDrive
 	int DrivesShow           // SHOW_DRIVES, SHOW_ADD or SHOW_REMOVE
 	list drive Drives
 	look.text_box AddressBox // typed into the drives card: an address
@@ -500,6 +503,7 @@ object rider : gui.window {
 
 	// reads Here again
 	void load {
+		OnDrive = on_drive Here
 		if remote.is Here {
 			load_remote
 			return
@@ -3121,6 +3125,20 @@ object rider : gui.window {
 		add_zone X, 10.0, 32.0, 32.0, Kind, 0, ""
 	}
 
+	// (a path's on a network drive: an smb:// address, or in a folder
+	// one's mounted on)
+	bool on_drive const str &Path const {
+		if remote.is Path {
+			return true
+		}
+		for M in drives.mounted_folders {
+			if Path == M || Path.starts_with(M + "/") {
+				return true
+			}
+		}
+		return false
+	}
+
 	// the place Here is in: the one whose folder is the longest start of it
 	int place_here {
 		int Best = -1
@@ -3151,7 +3169,7 @@ object rider : gui.window {
 		bool Named = side_w > SIDE
 		double Rw = Sw - 16.0   // (a row's width)
 		look.card_edged C, 0.0, Y0, Sw, H, CardEdge
-		int In = place_here
+		int In = OnDrive ? -1 : place_here
 		for i in Places.length {
 			double Y = Y0 + 10.0 + 46.0 * (double)i
 			if Y + 40.0 > Y0 + H - 56.0 {
@@ -3183,17 +3201,20 @@ object rider : gui.window {
 		}
 		// the network drives, at the bottom
 		double Y = Y0 + H - 50.0
+		// (on a drive: lit as a place Here's in is)
+		bool There = OnDrive && !DrivesOpen
 		if DrivesOpen {
 			C.set_color ACCENT
 			C.fill_round_rectangle 8.0, Y, Rw, 40.0, 10.0
-		} else if lit NETWORK, 0 {
+		} else if There || lit(NETWORK, 0) {
 			C.set_color BORDER
 			C.fill_round_rectangle 8.0, Y, Rw, 40.0, 10.0
 		}
-		look.icon C, "network", 18.0, Y + 10.0, 20.0, DrivesOpen ? ON_ACCENT : TEXT
+		str Ink = DrivesOpen ? ON_ACCENT.copy : There ? ACCENT.copy : TEXT.copy
+		look.icon C, "network", 18.0, Y + 10.0, 20.0, Ink
 		if Named {
 			C.set_font sans(14)
-			C.set_color DrivesOpen ? ON_ACCENT : TEXT
+			C.set_color Ink
 			C.write 52.0, Y + 11.0, "Network drives"
 		}
 		add_zone 8.0, Y, Rw, 40.0, NETWORK, 0, ""
@@ -3769,7 +3790,9 @@ object rider : gui.window {
 			}
 			Words.add "Cancel"
 			Actions.add "cancel"
-		} else if Held.length > 0 {
+		} else if Held.length > 0 && Phone {
+			// (on a phone, the only way to paste; a computer's pasted
+			// with Ctrl+V or the menu, as with the clipboard anywhere)
 			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
 			More = searching ? "Go to a folder to put them in" : "Paste them here, or in a folder"
 			if !searching {
@@ -5123,6 +5146,9 @@ int main int Argc, str Argv[] {
 	// (where it ended, for a script's tests)
 	if shell.has "CABBY_GUI_SCRIPT" {
 		println "here:", R.Here
+		if R.OnDrive {
+			println "on a network drive: lit at the side"
+		}
 	}
 	// (choosing, and closed without: cancelled)
 	if R.Choosing && !R.Chose {

@@ -149,7 +149,8 @@ printf 'nas:/photos %s nfs4 rw 0 0\nproc /proc proc rw 0 0\n' "$WORK/mnt/photos"
 rm -f "$HOME/.local/share/cabrider/drives"
 CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 655; wait 50;"
 grep -q "^here: $WORK/mnt/photos$" "$WORK/log" || fail "the system's network drives, and one mounted, gone to: $(cat "$WORK/log")"
-ok "the system's network drives (fstab's, and those mounted), listed; one mounted, gone to"
+grep -q "^on a network drive: lit at the side$" "$WORK/log" || fail "on a mounted drive: Network drives lit at the side, not Home: $(cat "$WORK/log")"
+ok "the system's network drives (fstab's, and those mounted), listed; one mounted, gone to, and lit at the side"
 
 # the drives card's −: CabRider's own drive removed (forgotten); the
 # system's, fstab's, can't be
