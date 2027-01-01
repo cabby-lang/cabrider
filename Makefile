@@ -24,8 +24,11 @@ SOURCES := $(filter-out src/frames.cby,$(wildcard src/*.cby))
 # always has it (Android's own reader).
 HAS_VIDEOS := $(shell printf 'use videos\n\nint main {\n\treturn 0\n}\n' > .videos-probe.cby; $(CABBY) --check .videos-probe.cby >/dev/null 2>&1 && echo yes; rm -f .videos-probe.cby)
 FRAMES := src/frames_$(if $(HAS_VIDEOS),videos,none).cby
-# (made the one wanted, only if it isn't already: so it isn't built again for nothing)
-frames = @cmp -s $(1) src/frames.cby || cp $(1) src/frames.cby
+# (made the one wanted, only if it isn't already: so it isn't built again for
+# nothing. Where cabby can't be run, as under sudo with a cabby root's PATH
+# doesn't have, it can't be asked: the one there's left as it is)
+HAS_CABBY := $(shell command -v $(CABBY) 2>/dev/null)
+frames = @if [ -n "$(HAS_CABBY)" ] || [ ! -f src/frames.cby ]; then cmp -s $(1) src/frames.cby || cp $(1) src/frames.cby; fi
 
 all: cabrider
 
@@ -67,7 +70,9 @@ CABBY_MAC_APP ?= $(if $(wildcard $(dir $(CABBY))tools/cabby-mac-app),$(dir $(CAB
 CabRider.app: cabrider data/cabrider.svg
 	$(CABBY_MAC_APP) CabRider ./cabrider data/cabrider.svg --files "To open and save your files there."
 
-install: cabrider
+# (cabrider built first if it isn't there; one that is, as make left it, is
+# installed as it is, never built again by sudo make install)
+install: | cabrider
 	mkdir -p $(dir $(DESTDIR)$(PREFIX)/bin/cabrider)
 	install -m755 cabrider $(DESTDIR)$(PREFIX)/bin/cabrider
 	mkdir -p $(dir $(DESTDIR)$(PREFIX)/share/applications/cabrider.desktop)
