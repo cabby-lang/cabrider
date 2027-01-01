@@ -3219,7 +3219,7 @@ object rider : gui.window {
 			double Lw = W - 48.0 < 360.0 ? W - 48.0 : 360.0
 			list str Lines
 			for Part in Words.split "\n" {
-				for Line in wrapped(Part, Lw > 120.0 ? Lw : 120.0) {
+				for Line in wrapped Part, Lw > 120.0 ? Lw : 120.0 {
 					Lines.add Line.copy
 				}
 			}
