@@ -910,7 +910,7 @@ object rider : gui.window {
 		}
 		Sure = false
 		int Failed = trash.empty
-		Note = Failed > 0 ? "Couldn't delete " + counted(Failed, "thing") : "The trash is empty"
+		Note = Failed > 0 ? "Couldn't delete " + counted(Failed, "file") : "The trash is empty"
 		if shell.has "CABRIDER_TELL" {
 			println "emptied the trash:", Failed, "failed"
 		}
@@ -3754,7 +3754,7 @@ object rider : gui.window {
 			return "Can't look in it"
 		}
 		int N = (int)directories.list(Path).length
-		return N == 0 ? "Empty" : counted(N, "thing")
+		return N == 0 ? "Empty" : counted(N, "file")
 	}
 
 	// a folder as Home › Music › Lessons
@@ -3824,7 +3824,7 @@ object rider : gui.window {
 		} else if Held.length > 0 && Phone {
 			// (on a phone, the only way to paste; a computer's pasted
 			// with Ctrl+V or the menu, as with the clipboard anywhere)
-			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "thing")
+			Says = (Moving ? "Moving " : "Copying ") + counted((int)Held.length, "file")
 			More = searching ? "Go to a folder to put them in" : "Paste them here, or in a folder"
 			if !searching {
 				Words.add Moving ? "Move here" : "Copy here"
@@ -3852,7 +3852,7 @@ object rider : gui.window {
 				More = Note.copy
 			}
 		} else if can_empty_trash {
-			Says = counted((int)Shown.length, "thing") + " in the trash"
+			Says = counted((int)Shown.length, "file") + " in the trash"
 			More = Note.length > 0 ? Note.copy : (Sure ? "They can't be put back after" : "")
 			Words.add Sure ? "Really empty it?" : "Empty the trash"
 			Actions.add "empty trash"
@@ -4198,23 +4198,41 @@ object rider : gui.window {
 		return (Dragging || Arriving) && DropKind == Kind && DropIndex == Index
 	}
 
-	// what's dragged, by the pointer: how many, and whether they'd be moved
+	// what's dragged, by the pointer: a page (two, one behind the other, for
+	// more than one), how many, and whether they'd be moved
 	void draw_dragged {
-		str Words = (gui.ctrl_held ? "Copy " : "Move ") + counted((int)DragPaths.length, "thing")
+		int N = (int)DragPaths.length
+		str Words = (gui.ctrl_held ? "Copy " : "Move ") + counted(N, "file")
 		str Where = drop_folder DropKind, DropIndex
 		if Where.length > 0 {
 			Words = Words + (trash.holds(Where) || Where == trash.files ? " to the trash" : " to " + listing.name_of(Where))
 		}
 		C.set_font sans(12)
-		double W = C.text_width(Words) + 24.0
+		double W = C.text_width(Words) + 60.0
+		double H = 44.0
 		double X = (double)C.mouse_x + 16.0
 		double Y = (double)C.mouse_y + 12.0
 		if X + W > (double)C.width - 4.0 {
 			X = (double)C.width - 4.0 - W
 		}
-		look.card_edged C, X, Y, W, 28.0, ACCENT
+		look.card_edged C, X, Y, W, H, ACCENT
+		if N > 1 {
+			draw_page X + 17.0, Y + 6.0
+		}
+		draw_page X + 12.0, Y + (N > 1 ? 10.0 : 8.0)
 		C.set_color TEXT
-		C.write X + 12.0, Y + 6.0, Words
+		C.write X + 44.0, Y + 14.0, Words
+	}
+
+	// a page with its corner folded, 20 by 26: what's dragged
+	void draw_page double X, double Y {
+		C.set_color CARD
+		C.fill_path X, Y, 1.0, "M0 0h13l7 7v19H0z"
+		C.set_color ACCENT
+		C.set_line_width 1.5
+		C.path X, Y, 1.0, "M0.75 0.75h12l6.5 6.5v18H0.75z"
+		C.path X, Y, 1.0, "M12.75 0.75v6.5h6.5"
+		C.set_line_width 1.0
 	}
 
 	// ---- the right click's menu
