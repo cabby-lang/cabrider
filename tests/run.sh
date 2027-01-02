@@ -48,6 +48,8 @@ export CABRIDER_FSTAB=$WORK/no-fstab CABRIDER_MOUNTS=$WORK/no-mounts
 "$HERE/fake_home.sh" "$HOME"
 L=$HOME/Music/Lessons
 TRASH=$HOME/.local/share/Trash/files
+# (a Mac's: ~/.Trash, where CabRider puts things there)
+[ "$(uname -s)" = Darwin ] && TRASH=$HOME/.Trash
 
 # ---- 1. its parts
 cabby "$HERE/parts.cby" "$HOME" || fail "its parts"
@@ -136,7 +138,7 @@ chmod +x "$WORK/gio/gio"
 export GIO_LOG=$WORK/gio.log
 mkdir -p "$HOME/.local/share/cabrider"
 printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
-PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 655; pause 2500; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 2500; wait 50;"
+(PATH=$WORK/gio:$PATH run "press 1 28 645; wait 50; press 1 200 655; pause 2500; wait 50; $(shot drive-asks) key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; $(shot drive-login) key enter; pause 2500; wait 50;") || exit 1
 grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's name and password, given to gio (what gio was asked: $(tr '\n' ';' <"$GIO_LOG" 2>/dev/null)) $(cat "$WORK/log")"
 ! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
 ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
@@ -147,7 +149,7 @@ mkdir -p "$WORK/mnt/photos" "$WORK/mnt/music"
 printf '//nas/Music %s cifs user,noauto 0 0\n# a comment\n/dev/sda1 / ext4 defaults 0 1\n' "$WORK/mnt/music" >"$WORK/fstab"
 printf 'nas:/photos %s nfs4 rw 0 0\nproc /proc proc rw 0 0\n' "$WORK/mnt/photos" >"$WORK/mounts"
 rm -f "$HOME/.local/share/cabrider/drives"
-CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 655; wait 50;"
+(CABRIDER_FSTAB=$WORK/fstab CABRIDER_MOUNTS=$WORK/mounts run "press 1 28 645; wait 50; $(shot system-drives) press 1 200 655; wait 50;") || exit 1
 grep -q "^here: $WORK/mnt/photos$" "$WORK/log" || fail "the system's network drives, and one mounted, gone to: $(cat "$WORK/log")"
 grep -q "^on a network drive: lit at the side$" "$WORK/log" || fail "on a mounted drive: Network drives lit at the side, not Home: $(cat "$WORK/log")"
 ok "the system's network drives (fstab's, and those mounted), listed; one mounted, gone to, and lit at the side"
