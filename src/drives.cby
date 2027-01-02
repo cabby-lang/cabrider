@@ -13,6 +13,7 @@ struct drive {
 	str Address    // "smb://nas/Shared"
 	bool Connected
 	int From       // where it's from: KEPT, FSTAB, MOUNTED or FOUND
+	str Mounted    // connected: its address as gio has it mounted (your name in it, as smb://you@nas/Shared)
 }
 
 const int KEPT = 0      // CabRider's own, kept as each was first connected to
@@ -31,6 +32,32 @@ str drives.plain const str &Address {
 		A = A[0 to A.length - 2]
 	}
 	return A
+}
+
+// whether two addresses are the same drive: their names in them aside
+// (gio's own is smb://you@nas/Shared, for smb://nas/Shared connected as
+// you), and a / at the end; Below: or the second's a folder in the first
+bool drives.same const str &Kept, const str &Other, bool Below {
+	str A = drives.without_name(Kept).lower
+	str B = drives.without_name(Other).lower
+	return A == B || Below && B.starts_with(A + "/")
+}
+
+// an address without a name in it: smb://nas/Shared for smb://you@nas/Shared
+str drives.without_name const str &Address {
+	str A = drives.plain Address
+	long Start = A.find "://"
+	if Start < 0 {
+		return A
+	}
+	str Rest = A[Start + 3 to]
+	long Slash = Rest.find "/"
+	str Host = Slash < 0 ? Rest.copy : Rest[0 to Slash - 1]
+	long At = Host.find "@"
+	if At < 0 {
+		return A
+	}
+	return A[0 to Start + 2] + Rest[At + 1 to]
 }
 
 // a name for an address: "Shared on nas" for smb://nas/Shared
@@ -67,7 +94,22 @@ list drive drives.kept {
 		drive D
 		D.Name = Line[0 to Tab - 1]
 		D.Address = Line[Tab + 1 to]
-		Out.add D
+		// (one kept with what CabRider was doing in front of it, as a
+		// click on one connected kept "find smb://...": mended, and kept
+		// once)
+		if D.Address.starts_with("find ") || D.Address.starts_with("info ") {
+			D.Address = D.Address[5 to]
+			D.Name = drives.name_for D.Address
+		}
+		bool Twice = false
+		for O in Out {
+			if drives.same O.Address, D.Address, false {
+				Twice = true
+			}
+		}
+		if !Twice {
+			Out.add D
+		}
 	}
 	return Out
 }
@@ -76,7 +118,7 @@ list drive drives.kept {
 void drives.keep const str &Address {
 	str A = drives.plain Address
 	for D in drives.kept {
-		if D.Address == A {
+		if drives.same D.Address, A, false {
 			return
 		}
 	}
@@ -88,7 +130,7 @@ void drives.forget const str &Address {
 	str A = drives.plain Address
 	list str Lines
 	for D in drives.kept {
-		if D.Address != A {
+		if !drives.same(D.Address, A, false) {
 			Lines.add D.Name + "\t" + D.Address
 		}
 	}

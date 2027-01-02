@@ -1756,8 +1756,9 @@ object rider : gui.window {
 		}
 		bool Known = false
 		for i in Drives.length {
-			if Drives[i].Address == A || A.starts_with(Drives[i].Address + "/") {
+			if drives.same Drives[i].Address, A, true {
 				Drives[i].Connected = true
+				Drives[i].Mounted = A.copy
 				Known = true
 			}
 		}
@@ -1786,7 +1787,8 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
-		if Connecting.starts_with "info " {
+		// (finding where one's mounted, just connected or connected before: done)
+		if Connecting.starts_with("info ") || Connecting.starts_with("find ") {
 			Connecting = ""
 			C.redraw
 			return
@@ -4773,8 +4775,10 @@ object rider : gui.window {
 			}
 		} else if Kind == DRIVE {
 			if Drives[Index].Connected {
-				Connecting = "find " + Drives[Index].Address
-				Gio.start "gio info '" + Drives[Index].Address.replace("'", "") + "' 2>/dev/null"
+				// (asked as gio has it mounted: with your name in it, if it's so)
+				str Where = Drives[Index].Mounted.length > 0 ? Drives[Index].Mounted.copy : Drives[Index].Address.copy
+				Connecting = "find " + Where
+				Gio.start "gio info '" + Where.replace("'", "") + "' 2>/dev/null"
 				DrivesOpen = false
 			} else {
 				str To = Drives[Index].Address.copy
