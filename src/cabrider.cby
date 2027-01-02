@@ -910,7 +910,7 @@ object rider : gui.window {
 		}
 		Sure = false
 		int Failed = trash.empty
-		Note = Failed > 0 ? "Couldn't delete " + counted(Failed, "thing") : "The trash is empty"
+		Note = Failed > 0 ? "Couldn't delete " + counted(Failed, "file") : "The trash is empty"
 		if shell.has "CABRIDER_TELL" {
 			println "emptied the trash:", Failed, "failed"
 		}
@@ -3754,7 +3754,7 @@ object rider : gui.window {
 			return "Can't look in it"
 		}
 		int N = (int)directories.list(Path).length
-		return N == 0 ? "Empty" : counted(N, "thing")
+		return N == 0 ? "Empty" : counted(N, "file")
 	}
 
 	// a folder as Home › Music › Lessons
@@ -3852,7 +3852,7 @@ object rider : gui.window {
 				More = Note.copy
 			}
 		} else if can_empty_trash {
-			Says = counted((int)Shown.length, "thing") + " in the trash"
+			Says = counted((int)Shown.length, "file") + " in the trash"
 			More = Note.length > 0 ? Note.copy : (Sure ? "They can't be put back after" : "")
 			Words.add Sure ? "Really empty it?" : "Empty the trash"
 			Actions.add "empty trash"
