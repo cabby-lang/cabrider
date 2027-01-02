@@ -330,6 +330,7 @@ object rider : gui.window {
 	look.text_box PassBox    // the password (Secret: dots; sent only to gio's input, as it asks; never kept or logged)
 	str GioSaid              // gio's last complaint (its error output)
 	str LoginFor             // the address that asked for them
+	str GioLogin             // a name and password typed for gio's connecting: kept in the keyring once it's worked ("name\tpassword")
 	bool Phone               // on a phone (one window): its files from its storage, network drives reached directly
 	bool Direct              // network drives reached directly (the shares library), not through GIO (a phone's, a Mac's)
 	bool IconsSide           // the places always as icons (CABRIDER_ICONS_SIDE: the tests')
@@ -1756,8 +1757,9 @@ object rider : gui.window {
 		}
 		bool Known = false
 		for i in Drives.length {
-			if Drives[i].Address == A || A.starts_with(Drives[i].Address + "/") {
+			if drives.same Drives[i].Address, A, true {
 				Drives[i].Connected = true
+				Drives[i].Mounted = A.copy
 				Known = true
 			}
 		}
@@ -1786,7 +1788,8 @@ object rider : gui.window {
 			C.redraw
 			return
 		}
-		if Connecting.starts_with "info " {
+		// (finding where one's mounted, just connected or connected before: done)
+		if Connecting.starts_with("info ") || Connecting.starts_with("find ") {
 			Connecting = ""
 			C.redraw
 			return
@@ -1794,6 +1797,7 @@ object rider : gui.window {
 		str A = Connecting.copy
 		PassBox.set ""
 		if Status != 0 {
+			GioLogin = ""
 			if Status == 127 {
 				DriveNote = "gio isn't installed (gvfs)"
 			} else if asks_login GioSaid {
@@ -1821,6 +1825,12 @@ object rider : gui.window {
 			return
 		}
 		AskLogin = false
+		// (a name and password typed, and it worked: kept in the keyring, so
+		// it's connected without them next time, after a restart too)
+		if GioLogin.length > 0 && secrets.can_use_keyring {
+			secrets.keep_in_keyring "cabrider", "drive " + login_key(A), GioLogin
+		}
+		GioLogin = ""
 		drives.keep A
 		DrivesOpen = false
 		Connecting = "info " + A
@@ -1878,9 +1888,9 @@ object rider : gui.window {
 		str Word = forget_word Drives[I]
 		if Word == "Remove" {
 			drives.forget A
-			// (its name and password, kept for it when it was reached directly)
-			if Direct && secrets.can_use_keyring {
-				secrets.remove_from_keyring "cabrider", "drive " + remote.root(A)
+			// (its name and password, kept for it in the keyring)
+			if secrets.can_use_keyring {
+				secrets.remove_from_keyring "cabrider", "drive " + login_key(A)
 			}
 			Drives.remove_at I
 			DriveNote = "Removed " + drives.name_for(A)
@@ -1930,7 +1940,22 @@ object rider : gui.window {
 		Connecting = drives.plain To
 		DriveNote = "Connecting…"
 		GioSaid = ""
-		if !AskLogin && UserBox.Text.length == 0 && PassBox.Text.length == 0 {
+		// (a name and password: typed, or kept in the keyring for it, as
+		// gio's own aren't: the gio command keeps none, so they were asked
+		// for again after every restart)
+		bool Typed = AskLogin || UserBox.Text.length > 0 || PassBox.Text.length > 0
+		str User = UserBox.Text.copy
+		str Password = PassBox.Text.copy
+		GioLogin = Typed ? User + "\t" + Password : ""
+		if !Typed {
+			str Kept = keyring_login login_key(Connecting)
+			long Tab = Kept.find "\t"
+			if Tab >= 0 {
+				User = Kept[0 to Tab - 1]
+				Password = Kept[Tab + 1 to]
+			}
+		}
+		if User.length == 0 && Password.length == 0 {
 			// (with nothing to read: a drive that asks for a password fails,
 			// not waits, and says so; then its name and password are asked for)
 			Gio.start "gio mount '" + Connecting.replace("'", "") + "' </dev/null 2>&1"
@@ -1943,18 +1968,17 @@ object rider : gui.window {
 		str Where = Connecting.copy
 		bool Smb = Where.starts_with "smb://"
 		long Scheme = Where.find "://"
-		if !Smb && Scheme > 0 && UserBox.Text.length > 0 && !Where[Scheme + 3 to].contains("@") {
-			Where = Where[0 to Scheme + 2] + UserBox.Text + "@" + Where[Scheme + 3 to]
+		if !Smb && Scheme > 0 && User.length > 0 && !Where[Scheme + 3 to].contains("@") {
+			Where = Where[0 to Scheme + 2] + User + "@" + Where[Scheme + 3 to]
 		}
 		Gio.start "gio mount '" + Where.replace("'", "") + "' 2>&1"
 		if Smb {
-			str User = UserBox.Text.copy
 			Gio.send User
 			Gio.send ""
 		}
-		str Password = PassBox.Text.copy
 		Gio.send Password
 		Gio.end_input
+		Password = ""
 		C.redraw
 	}
 
@@ -2062,6 +2086,13 @@ object rider : gui.window {
 		if !Numbers && shares.address(Host).length == 0 {
 			DriveNote = "Couldn't find " + Host + " on this network: try its address (smb://192.168.1.20/...)"
 		}
+	}
+
+	// the keyring's name for a drive's login: its share's address, with no
+	// name in it (gio's or a phone's, the same: smb://nas/Shared)
+	str login_key const str &Address const {
+		str A = drives.without_name Address
+		return A.starts_with("smb://") ? remote.root(A) : A
 	}
 
 	str keyring_login const str &Root {
@@ -4773,8 +4804,10 @@ object rider : gui.window {
 			}
 		} else if Kind == DRIVE {
 			if Drives[Index].Connected {
-				Connecting = "find " + Drives[Index].Address
-				Gio.start "gio info '" + Drives[Index].Address.replace("'", "") + "' 2>/dev/null"
+				// (asked as gio has it mounted: with your name in it, if it's so)
+				str Where = Drives[Index].Mounted.length > 0 ? Drives[Index].Mounted.copy : Drives[Index].Address.copy
+				Connecting = "find " + Where
+				Gio.start "gio info '" + Where.replace("'", "") + "' 2>/dev/null"
 				DrivesOpen = false
 			} else {
 				str To = Drives[Index].Address.copy
