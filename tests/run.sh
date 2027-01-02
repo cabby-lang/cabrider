@@ -143,6 +143,29 @@ grep -q "^mounted smb://nas/Shared$" "$GIO_LOG" 2>/dev/null || fail "a drive's n
 ! grep -rq sesame "$HOME/.config" "$HOME/.local" 2>/dev/null || fail "the password kept somewhere"
 ok "a network drive: its name and password asked for, given to gio as it asks, and kept nowhere"
 
+# with a keyring (gnome-keyring, unlocked, in a D-Bus session of its own):
+# the name and password typed once, kept in it; CabRider started again (as
+# after a restart), Connect gives them to gio itself, nothing typed
+if command -v gnome-keyring-daemon >/dev/null && command -v dbus-run-session >/dev/null; then
+	printf 'Shared on nas\tsmb://nas/Shared\n' >"$HOME/.local/share/cabrider/drives"
+	: >"$GIO_LOG"
+	cat >"$WORK/keyring.sh" <<'KEYRING'
+#!/bin/sh
+echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
+unset CABBY_KEYRING
+CABBY_GUI_SCRIPT="wait 100; press 1 28 645; wait 50; press 1 200 655; pause 2500; wait 50; key t; key o; key m; key enter; key s; key e; key s; key a; key m; key e; wait 50; key enter; pause 2500; wait 50; close" "$1" "$2" >"$3/log-first" 2>&1
+CABBY_GUI_SCRIPT="wait 100; press 1 28 645; wait 50; press 1 200 655; pause 2500; wait 50; close" "$1" "$2" >"$3/log-again" 2>&1
+KEYRING
+	chmod +x "$WORK/keyring.sh"
+	if (PATH=$WORK/gio:$PATH HOME=$HOME dbus-run-session -- "$WORK/keyring.sh" "$RIDER" "$L" "$WORK") 2>/dev/null; then
+		[ "$(grep -c "^mounted smb://nas/Shared$" "$GIO_LOG")" = 2 ] || fail "a drive's login kept in the keyring: connected again with nothing typed (gio: $(tr '\n' ';' <"$GIO_LOG"))"
+		! grep -rq sesame "$HOME/.config" "$HOME/.local/share/cabrider" 2>/dev/null || fail "the password kept in a file, not the keyring"
+		ok "a network drive's name and password kept in the keyring: connected again after a restart, nothing typed"
+	else
+		echo "(no keyring could be started here: a drive's login kept in it not tried)"
+	fi
+fi
+
 # one kept, connected already (gio has it with the name it was connected
 # as: smb://tom@nas/Shared): listed once, as connected; clicked, gone to
 # where gio has it mounted, and not kept again with "find " in front
